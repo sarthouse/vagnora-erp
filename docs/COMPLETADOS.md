@@ -1,7 +1,12 @@
 # Completados — Changelog de especificaciones cerradas
 
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
-> **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). La numeración citada es la vigente al momento de cada cierre (renumerado el 2026-12-12 y el 2026-12-22 al retirar ítems cerrados).
+> **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). La numeración citada es la vigente al momento de cada cierre (renumerado el 2026-12-12, el 2026-12-22 y el 2026-12-28 al retirar ítems cerrados).
+
+## 2026-12-28 - SMS transaccional núcleo y reportes a medida (cierres ya implementados)
+
+- ✅ **SMS transaccional (núcleo):** `enviarSms`/`encolarSms` sobre el adaptador Twilio existente con normalización E.164 de teléfonos, cola `sms_salientes` en el worker con reintentos solo ante error de red/5xx (401/403 cortan) e idempotencia por evento+referencia+teléfono, y bindings opt-in de venta confirmada/entregada y pago de Mercado Pago en revisión (`tests/smsTransaccional.test.js`). El binding de vencimientos ya quedó registrado el 2026-12-26; el MMS sigue descartado (el adjunto rico va por WhatsApp o por link al portal en el cuerpo del SMS).
+- ✅ **Reportes a medida y tableros:** constructor BI sin SQL del usuario (allowlists de campos, operadores y agregados vía `ReportesBiService`), definiciones guardadas por empresa, tableros con widgets de tabla/gráfico/KPI y preset «Panel del dueño», más fuente stock, pivote de dos dimensiones y exportación PDF declarativa (`tests/reportesBi.test.js`). Los envíos programados por correo ya quedaron registrados el 2026-12-26; el resto menor (CQRS-lite y fuentes `ordenes_produccion`/eventos) sigue en el roadmap.
 
 ## 2026-12-26 - Proyectos completo, acotado y Archivos (dev, sin publicar)
 

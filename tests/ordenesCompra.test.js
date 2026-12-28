@@ -185,6 +185,126 @@ test('Lanzar orden desde requerimiento: insumo marcado Comprado no genera OC dup
   });
 });
 
+test('Reparto en tareas: bulk crea órdenes con lote propio, valida pendiente y el ingreso entra con ese lote', () => {
+  withIsolatedDb(() => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Reparto SA', cuit: '30-76666667-8', es_proveedor: 1 });
+    const insPltId = prodSvc.createPlantilla({
+      nombre: 'Cuero Reparto',
+      codigo: 'CUERO-REP',
+      proveedor_id: provId,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: false,
+      costo: 1000,
+      udm: 'unidades',
+    });
+    const insProd = productoRepo.query().where('plantilla_id', insPltId).get();
+
+    const ptPltId = prodSvc.createPlantilla({
+      nombre: 'Bota Reparto',
+      codigo: 'BOTA-REP',
+      se_fabrica: true,
+      se_compra: false,
+      se_vende: true,
+      requiere_lote: 1,
+      precio: 15000,
+      udm: 'pares',
+    });
+    const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
+
+    const recId = recetaSvc.createReceta({ plantilla_id: ptPltId, nombre: 'Receta Bota Reparto', activa: true });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insProd.id, coeficiente: 2, udm_receta: 'unidades' });
+
+    const creado = pedSvc.createRequerimiento({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: ptProd.id, cantidad: 10 }],
+    });
+    const reqId = typeof creado === 'object' ? (creado.id ?? creado.requerimiento_id) : creado;
+    const detReq = pedSvc.getRequerimientoDetalle(reqId);
+    const anio = new Date().getFullYear();
+    const codigoReq = detReq.requerimiento.codigo;
+    assert.equal(codigoReq, `REQ-${anio}-000001`);
+
+    const created = opSvc.crearOrdenesDesdeRequerimiento(reqId, [
+      { lineas: [{ producto_id: ptProd.id, cantidad: 4 }] },
+      { lineas: [{ producto_id: ptProd.id, cantidad: 6 }] },
+    ]);
+    assert.equal(created.length, 2);
+    assert.equal(created[0].lote_personalizado, '', 'sin lote explícito: el ingreso usa el código de la orden');
+    assert.equal(created[0].cantidad, 4);
+    assert.equal(created[1].lote_personalizado, '');
+    assert.equal(created[1].cantidad, 6);
+    assert.notEqual(created[0].codigo, created[1].codigo);
+    const mBase = created[0].codigo.match(new RegExp(`^OP-${anio}-(\\d+)-A$`));
+    assert.ok(mBase, `código de la primera tarea con año y sufijo: ${created[0].codigo}`);
+    assert.equal(created[1].codigo, `OP-${anio}-${mBase[1]}-B`, 'la segunda tarea comparte la base y suma el sufijo B');
+    assert.equal(pedSvc.getRequerimientoDetalle(reqId).requerimiento.estado, 'En Producción');
+
+    // Cada lote generó su OC del mismo proveedor (fragmentación visible, sin stock).
+    assert.equal(ocSvc.listOrdenesCompra({ proveedor_id: provId }).length, 2);
+
+    // Ni una unidad más: el pendiente ya quedó repartido completo.
+    assert.throws(
+      () => opSvc.crearOrdenesDesdeRequerimiento(reqId, [{ lote_personalizado: `${codigoReq}-Z`, lineas: [{ producto_id: ptProd.id, cantidad: 1 }] }]),
+      /supera el pendiente/,
+    );
+    // Ni un lote custom repetido dentro del reparto.
+    assert.throws(
+      () => opSvc.crearOrdenesDesdeRequerimiento(reqId, [
+        { lote_personalizado: 'LOTE-DUP', lineas: [{ producto_id: ptProd.id, cantidad: 1 }] },
+        { lote_personalizado: 'LOTE-DUP', lineas: [{ producto_id: ptProd.id, cantidad: 1 }] },
+      ]),
+      /está repetido en el reparto/,
+    );
+
+    // El ingreso de terminado de la tarea A entra al quant con su lote y vínculo a la orden;
+    // el estado del requerimiento se deriva de los ingresos (sin registro de entregas aparte).
+    const ingresoA = opSvc.registrarIngresoParcialOrden(created[0].id, {
+      fecha: '2026-11-22',
+      lineas: [{ producto_id: ptProd.id, cantidad: 4 }],
+    });
+    assert.ok(ingresoA.operacion_id > 0);
+    const detParcial = pedSvc.getRequerimientoDetalle(reqId);
+    assert.equal(detParcial.requerimiento.estado, 'Entrega Parcial');
+    assert.equal(Number(detParcial.pendiente.lineas[0].pendiente), 6, 'pendiente = requerido − ingresado por las órdenes');
+    const prodTerm = new BaseRepository({ model: MODELS.ubicaciones }).query().where('codigo', 'PROD-TERM').get();
+    const quant = new BaseRepository({ model: MODELS.stock_quants }).query()
+      .where('producto_id', ptProd.id).where('ubicacion_id', prodTerm.id).where('lote', created[0].codigo).get();
+    assert.ok(quant, 'quant en PROD-TERM con el lote = código de la orden de la tarea');
+    assert.equal(Number(quant.cantidad), 4);
+    const loteRow = new BaseRepository({ model: MODELS.lotes }).query()
+      .where('producto_id', ptProd.id).where('codigo', created[0].codigo).get();
+    assert.equal(Number(loteRow.orden_id), Number(created[0].id), 'el lote queda vinculado a su orden');
+
+    // Al ingresar la tarea B completa, el requerimiento pasa solo a Entregado.
+    opSvc.registrarIngresoParcialOrden(created[1].id, {
+      fecha: '2026-11-23',
+      lineas: [{ producto_id: ptProd.id, cantidad: 6 }],
+    });
+    const detFinal = pedSvc.getRequerimientoDetalle(reqId);
+    assert.equal(detFinal.requerimiento.estado, 'Entregado');
+    assert.equal(detFinal.requerimiento.compl, '2026-11-23');
+    assert.equal(Number(detFinal.pendiente.total), 0);
+
+    // La orden simple siguiente consume el correlativo inmediato, sin sufijo.
+    const ordenSiguiente = opSvc.createOrden({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      fecha_inicio: '2026-11-22',
+      lineas: [{ producto_id: ptProd.id, cantidad: 1 }],
+    });
+    const detSiguiente = opSvc.getOrdenDetalle(ordenSiguiente);
+    assert.equal(
+      detSiguiente.orden.codigo,
+      `OP-${anio}-${String(Number(mBase[1]) + 1).padStart(mBase[1].length, '0')}`,
+      'el reparto consumió un solo número y la orden simple sigue sin sufijo',
+    );
+    assert.equal(detSiguiente.orden.lote_personalizado || '', '', 'sin lote explícito ni heredado del requerimiento');
+  });
+});
+
 test('Faltante sin proveedor: nace OC borrador «Proveedor a definir» bloqueada hasta asignar el real', () => {
   withIsolatedDb(() => {
     const provRealId = contactoSvc.createContacto({ nombre: 'Proveedor Real SA', cuit: '30-76666669-4', es_proveedor: 1 });
@@ -266,6 +386,97 @@ test('Faltante sin proveedor: nace OC borrador «Proveedor a definir» bloqueada
 
     ocSvc.enviarOrdenCompra(ocs[0].id);
     assert.equal(ocSvc.getOrdenCompraById(ocs[0].id).orden.estado, 'Enviada');
+  });
+});
+
+test('Comprado por etapa: al lanzar solo se saltea la OC de la etapa marcada', () => {
+  withIsolatedDb(() => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Etapa SA', cuit: '30-76666667-8', es_proveedor: 1 });
+    const insPltId = prodSvc.createPlantilla({
+      nombre: 'Cuero por Etapa OC',
+      codigo: 'CUERO-ETOC',
+      proveedor_id: provId,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: false,
+      costo: 1000,
+      udm: 'unidades',
+    });
+    const insProd = productoRepo.query().where('plantilla_id', insPltId).get();
+
+    const ptPltId = prodSvc.createPlantilla({
+      nombre: 'Bota por Etapa',
+      codigo: 'BOTA-ETOC',
+      se_fabrica: true,
+      se_compra: false,
+      se_vende: true,
+      precio: 15000,
+      udm: 'pares',
+    });
+    const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
+
+    const recId = recetaSvc.createReceta({ plantilla_id: ptPltId, nombre: 'Receta Bota Etapa', activa: true });
+    const corteId = recetaSvc.addRecetaEtapa(recId, { nombre: 'Corte', orden: 1, dias_estimados: 1, costo_unidad: 10 });
+    const armadoId = recetaSvc.addRecetaEtapa(recId, { nombre: 'Armado', orden: 2, dias_estimados: 1, costo_unidad: 10 });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insProd.id, coeficiente: 2, udm_receta: 'unidades', receta_etapa_id: corteId });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insProd.id, coeficiente: 1, udm_receta: 'unidades', receta_etapa_id: armadoId });
+
+    const creado = pedSvc.createRequerimiento({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: ptProd.id, cantidad: 5 }],
+    });
+    const reqId = typeof creado === 'object' ? (creado.id ?? creado.requerimiento_id) : creado;
+    const det = pedSvc.getRequerimientoDetalle(reqId);
+    assert.equal(det.snapshot.length, 2, 'snapshot por etapa: Corte y Armado');
+    const filaCorte = det.snapshot.find((s) => s.etapa_nombre === 'Corte');
+    pedSvc.toggleSnapshotComprado(filaCorte.id, true);
+
+    const ordenId = opSvc.createOrden({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      requerimiento_id: reqId,
+      fecha_inicio: '2026-11-22',
+    });
+    assert.ok(ordenId);
+    const ocs = ocSvc.listOrdenesCompra({ proveedor_id: provId });
+    assert.equal(ocs.length, 1, 'solo la etapa no comprada genera OC');
+    const ocDet = ocSvc.getOrdenCompraById(ocs[0].id);
+    assert.equal(ocDet.lineas.length, 1);
+    assert.equal(Number(ocDet.lineas[0].cantidad), 5, 'faltante de Armado: 5 pares x coeficiente 1 (Corte ya comprado: 10)');
+  });
+});
+
+test('OC: cambiar proveedor real por otro recalcula precios de línea con la tarifa nueva', () => {
+  withIsolatedDb(() => {
+    const provAId = contactoSvc.createContacto({ nombre: 'Proveedor A SA', cuit: '30-76666667-8', es_proveedor: 1 });
+    const provBId = contactoSvc.createContacto({ nombre: 'Proveedor B SA', cuit: '30-74444444-2', es_proveedor: 1 });
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Insumo Cambio Prov',
+      codigo: 'INS-CP',
+      proveedor_id: provAId,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: false,
+      costo: 300,
+      udm: 'unidades',
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    const ppRepo = new BaseRepository({ model: MODELS.producto_proveedores });
+    ppRepo.create({ plantilla_id: pltId, producto_id: prod.id, contacto_id: provAId, precio: 250, cantidad_minima: 1, multiplo_compra: 1, prioridad: 1, activo: 1 });
+    ppRepo.create({ plantilla_id: pltId, producto_id: prod.id, contacto_id: provBId, precio: 200, cantidad_minima: 1, multiplo_compra: 1, prioridad: 1, activo: 1 });
+
+    const ocId = ocSvc.createOrdenCompra({
+      proveedor_id: provAId,
+      lineas: [{ producto_id: prod.id, descripcion: 'Insumo', cantidad: 10, precio_unitario: 250, udm: 'unidades' }],
+    });
+    assert.equal(Number(ocSvc.getOrdenCompraById(ocId).lineas[0].precio_unitario), 250);
+
+    ocSvc.updateOrdenCompra(ocId, { proveedor_id: provBId });
+    const det = ocSvc.getOrdenCompraById(ocId);
+    assert.equal(Number(det.orden.proveedor_id), Number(provBId));
+    assert.equal(Number(det.lineas[0].precio_unitario), 200, 'precio recalculado con la tarifa del proveedor nuevo');
   });
 });
 

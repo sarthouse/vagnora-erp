@@ -316,7 +316,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
       { prefixes: ['/api/costos-consolidados', '/api/canal-costos'], read: ['produccion.ver', 'inventario.ver'], write: ['produccion.editar', 'inventario.editar'] },
       { prefixes: ['/api/etapas'], write: 'sistema.config' },
       {
-        prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/requerimiento-insumos', '/api/curva', '/api/presupuesto', '/api/requerimientos', '/api/entregas', '/api/pendientes', '/api/costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
+        prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/requerimiento-insumos', '/api/curva', '/api/presupuesto', '/api/requerimientos', '/api/pendientes', '/api/costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
         read: 'produccion.ver',
         write: 'produccion.editar',
       },

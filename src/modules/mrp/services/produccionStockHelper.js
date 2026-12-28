@@ -127,6 +127,13 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
   // del sistema): no se les genera OC automática, para no duplicar la compra.
   // El remito al taller sí se planifica igual, con el stock disponible que haya.
   const compradosSet = insumosComprados instanceof Set ? insumosComprados : new Set(insumosComprados || []);
+  const esComprado = (ins) => {
+    if (!compradosSet.size) return false;
+    const pid = Number(ins.producto_id);
+    if (compradosSet.has(pid)) return true;
+    return [`${pid}|${Number(ins.receta_etapa_id || 0)}`, `${pid}|${Number(ins.etapa_id || 0)}`, `${pid}|0`]
+      .some((k) => compradosSet.has(k));
+  };
 
   const depCentralId = ubicacionRepo.query().select('id').where('codigo', 'DEP-CENTRAL').get()?.id || null;
   const restantePorProducto = new Map();
@@ -191,7 +198,7 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
       });
     }
 
-    if (faltante > 0 && !compradosSet.has(Number(ins.producto_id))) {
+    if (faltante > 0 && !esComprado(ins)) {
       let provId = prod.proveedor_id ? Number(prod.proveedor_id) : 0;
       if (!provId) {
         const pp = prodProvRepo.query()
