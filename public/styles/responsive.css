@@ -814,6 +814,7 @@ mark.msg-hl { background: var(--warn-bg); color: var(--warn-text); border-radius
   .ve-matrix-table th.ve-matrix-sticky-col, .ve-matrix-table td.ve-matrix-sticky-col { min-width: 112px; max-width: 120px; overflow-wrap: anywhere; }
   .ve-matrix-table th, .ve-matrix-table td { padding: 6px 8px; font-size: var(--fs-xs); }
   .ve-sheet-cell { min-width: 96px; padding: 6px 8px; }
+  .ve-sheet-cell:has(.btn[data-sheet-step]) { min-width: 0; }
   .ve-sheet-cell.is-editing input, .ve-sheet-cell.is-editing select, .ve-sheet-cell.is-editing .combo-input, .ve-sheet-input { font-size: max(16px, var(--fs-md)); min-height: 36px; }
 
   .msg-llamada-panel.en-canal .msg-llamada-tiles {

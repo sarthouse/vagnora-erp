@@ -795,6 +795,10 @@ tr.ve-row-drop-after {
   font-size: 12.5px;
 }
 .ve-sheet-cell.is-dirty { background: var(--dirty-bg); }
+.ve-stepper .btn[data-sheet-step] { min-width: 32px; min-height: 32px; padding-left: 8px; padding-right: 8px; }
+@media (pointer: coarse) {
+  .ve-stepper .btn[data-sheet-step] { min-width: 38px; min-height: 38px; font-size: var(--fs-md); }
+}
 .ve-sheet-cell.is-saving { opacity: 0.65; }
 .ve-sheet-cell.is-error { background: var(--error-soft-bg); }
 .ve-sheet-new-row { background: var(--sheet-new-row-bg); }

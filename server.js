@@ -192,7 +192,13 @@ const server = http.createServer(async (req, res) => {
         `<meta name="twitter:description" content="${ogDesc}" />`,
         `<meta name="twitter:image" content="${base}/og-image.png" />`,
       ].join('\n  ');
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      const statIndex = fs.statSync(filePath);
+      const etagIndex = `W/"${statIndex.size}-${Math.trunc(statIndex.mtimeMs)}"`;
+      if (req.headers['if-none-match'] === etagIndex) {
+        res.writeHead(304, { ETag: etagIndex, 'Cache-Control': 'no-cache' });
+        return res.end();
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ETag: etagIndex });
       return res.end(html.replace('</head>', `${ogTags}\n</head>`));
     }
     const statArchivo = fs.statSync(filePath);
