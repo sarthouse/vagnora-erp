@@ -136,9 +136,9 @@ export function specOrdenProduccion(detalle = {}, emp = {}) {
       `Estado: ${orden.estado || '-'} · Total: ${fmtNumAr(totalCant, 0)} u.`,
       `Inicio: ${fmtDateAr(orden.fecha_inicio) || '-'} · Objetivo: ${fmtDateAr(orden.fecha_objetivo) || '-'}`,
     ]),
-    contraparte: orden.pedido_numero ? {
+    contraparte: orden.pedido_codigo || orden.pedido_numero ? {
       rotulo: 'Pedido asociado:',
-      nombre: `#${orden.pedido_numero}`,
+      nombre: orden.pedido_codigo || `#${orden.pedido_numero}`,
       datos: orden.receta_nombre ? `Receta: ${orden.receta_nombre}` : '',
     } : null,
     bloques,
@@ -375,7 +375,7 @@ export function specRequerimiento(detalle = {}, emp = {}) {
   const cbteNro = String(pedido.pedido || '').padStart(8, '0');
   return {
     formato: 'A4',
-    encabezado: encabezadoInterno('REQUERIMIENTO', pedido.pedido ? `#${pedido.pedido}` : '', pedido.fecha, [
+    encabezado: encabezadoInterno('REQUERIMIENTO', pedido.codigo || (pedido.pedido ? `#${pedido.pedido}` : ''), pedido.fecha, [
       `Estado: ${pedido.estado || '-'}`,
       pedido.fecha_est ? `Fecha necesaria: ${fmtDateAr(pedido.fecha_est)}` : '',
       pedido.compl ? `Entrega: ${fmtDateAr(pedido.compl)}` : '',

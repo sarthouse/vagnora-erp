@@ -42,6 +42,7 @@
 | 31 | Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto ✅ | S/M | HECHO: centro_costo en la ficha, plantillas instanciables y tipo de envío `proyecto` |
 | 32 | Archivos: búsqueda de texto en adjuntos (el resto, barato) ✅ | M/L | HECHO: extracción liviana + búsqueda por contenido, metadatos (carpeta/etiquetas/favorito) y links con vencimiento; retención sigue en |
 | 33 | Conversaciones, llamadas y UI (borradores, salud TURN, IA con contexto, reunión desde calendario) | S/M | Pantalla, fijados, tema oscuro y toasts accesibles ya existen; arranca por quick wins |
+| 34 | Lotes chicos de producción (máximo de pares/unidades por requerimiento al generar desde la curva) | S/M | Independiente; convive con las órdenes parciales contra requerimiento (no las reemplaza) |
 | — | Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra |
@@ -760,3 +761,21 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 - Escribir en un chat, cambiar a otro y volver restaura el texto; enviarlo lo borra del borrador.
 - Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
 - Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.
+
+## 40. Lotes chicos de producción: máximo de unidades por requerimiento — [PENDIENTE S/M]
+
+**Estado actual:** no hay partición automática. `createRequerimientosFromCurva` agrupa toda la curva de cada plantilla en un único requerimiento, y partir un lote grande en trozos (ej. 100 pares en 4 de 25) exige crear N requerimientos a mano, confirmar y lanzar cada uno por separado (la guardia vigente admite una sola orden activa por requerimiento). Cada lote tiene snapshot, orden, etapas, remitos y OCs propios, con tres efectos verificados: (a) el mínimo de compra, la presentación y el escalón de tarifa se aplican **por lote** —sobrestock por mínimos y más documentos de compra—; (b) el stock de DEP-CENTRAL se asigna por orden de lanzamiento, no proporcional entre lotes; (c) el cupo del taller cuenta etapas en curso por lote, no pares.
+
+**Propuesta:**
+
+- Parámetro «máximo de unidades por lote» (ej. 25 pares) en la generación de requerimientos desde la curva —y, si el alta manual lo justifica, también ahí—: parte las cantidades por variante en trozos que no superan el máximo, conservando el total y el reparto por talle. Cada trozo nace como requerimiento en Borrador con su snapshot, identificable como lote n.º k de N (observación o campo de lote).
+- Vista previa en pantalla al generar: cuántos lotes resultan y con qué reparto, antes de confirmar. Sin el parámetro (vacío/0), el comportamiento actual queda intacto (un requerimiento por plantilla).
+- Compras: el flujo recomendado sigue siendo comprar consolidado antes de lanzar (OC manual única + tilde «Comprado» en cada lote, que ya impide la OC automática duplicada por lote). Queda como decisión de implementación si, además, la generación debe ofrecer consolidar las OCs de los lotes hermanos en una sola por proveedor al lanzar el primero; sin esa opción, el aviso en la vista previa debe decir que cada lote genera sus documentos.
+- Convivencia con las órdenes parciales contra requerimiento: si esa función entra, el split por requerimientos sigue siendo la vía para lotes con entregas y seguimiento independientes; no comparten guardia ni pendiente.
+
+### Criterio de aceptación
+
+- Una curva de 100 pares con máximo 25 genera 4 requerimientos que suman 100, sin perder ni duplicar unidades por variante, cada uno con su snapshot correcto.
+- Sin máximo configurado, la generación actual no cambia (tests existentes de curva/requerimientos en verde).
+- Lanzar un lote no bloquea a los demás, y ninguno genera OC duplicada si el insumo está marcado Comprado o ya ingresó por una compra consolidada.
+- La vista previa muestra la cantidad de lotes resultante antes de crearlos.

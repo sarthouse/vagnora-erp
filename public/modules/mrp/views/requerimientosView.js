@@ -12,7 +12,7 @@ export async function renderRequerimientosView() {
 
   await mountEntityView(root, {
     title: 'Requerimientos de producción',
-    subtitle: 'Requerimientos de producción con snapshot congelado de receta e insumos a comprar.',
+    subtitle: 'Requerimientos de producción con la lista de insumos de la receta.',
     actions: [
       {
         label: pedShowHidden ? 'Ocultar cancelados / archivados' : 'Mostrar cancelados / archivados',
@@ -127,7 +127,7 @@ export async function renderRequerimientosView() {
           },
         ],
         columns: [
-          { label: 'Req. #', render: p => `<a href="/requerimientos/${p.id}" data-link class="link-primary"><strong>#${p.requerimiento}</strong></a>` },
+          { label: 'Código', render: p => `<a href="/requerimientos/${p.id}" data-link class="link-primary"><strong>${esc(p.codigo || `#${p.requerimiento}`)}</strong></a>` },
           { label: 'Estado', render: p => renderDocEstadoBadges(p) },
           { label: 'Producto', render: p => `${esc(p.plantilla_nombre)}` },
           { label: 'Cliente', render: p => esc(p.contacto_nombre || '-') },
@@ -138,10 +138,10 @@ export async function renderRequerimientosView() {
             label: 'Acciones',
             render: p => `
               <div class="actions">
-                ${p.estado === ESTADOS_REQUERIMIENTO.BORRADOR ? renderActionBtn({ icon: 'confirm', title: 'Confirmar requerimiento', variant: 'primary', attrs: { 'data-conf-ped': p.id, 'data-nro': p.requerimiento } }) : ''}
+                ${p.estado === ESTADOS_REQUERIMIENTO.BORRADOR ? renderActionBtn({ icon: 'confirm', title: 'Confirmar requerimiento', variant: 'primary', attrs: { 'data-conf-ped': p.id, 'data-nro': p.codigo || p.requerimiento } }) : ''}
                 ${renderActionBtn({ icon: 'view', title: 'Ver detalle de requerimiento', variant: p.estado === ESTADOS_REQUERIMIENTO.BORRADOR ? 'default' : 'primary', href: `/requerimientos/${p.id}` })}
                 ${renderActionBtn({ icon: 'edit', title: 'Editar requerimiento', href: `/requerimientos/${p.id}/editar` })}
-                ${p.estado === ESTADOS_REQUERIMIENTO.BORRADOR ? renderActionBtn({ icon: 'delete', title: 'Eliminar requerimiento', variant: 'danger', attrs: { 'data-del': p.id, 'data-nro': p.requerimiento } }) : ''}
+                ${p.estado === ESTADOS_REQUERIMIENTO.BORRADOR ? renderActionBtn({ icon: 'delete', title: 'Eliminar requerimiento', variant: 'danger', attrs: { 'data-del': p.id, 'data-nro': p.codigo || p.requerimiento } }) : ''}
               </div>
             `,
           },
@@ -155,7 +155,7 @@ export async function renderRequerimientosView() {
                 method: 'PUT',
                 body: JSON.stringify({ estado: ESTADOS_REQUERIMIENTO.CONFIRMADO }),
               });
-              toast(`Requerimiento #${btn.dataset.nro} confirmado`);
+              toast(`Requerimiento ${btn.dataset.nro} confirmado`);
               await refreshKPIs();
               await renderRequerimientosView();
             } catch (err) {
@@ -166,7 +166,7 @@ export async function renderRequerimientosView() {
 
         host.querySelectorAll('[data-del]').forEach(btn => {
           btn.addEventListener('click', async () => {
-            if (!(await showConfirmModal(`¿Eliminar el requerimiento #${btn.dataset.nro}?`))) return;
+            if (!(await showConfirmModal(`¿Eliminar el requerimiento ${btn.dataset.nro}?`))) return;
             try {
               await api(`/api/requerimientos/${btn.dataset.del}`, { method: 'DELETE' });
               toast('Requerimiento eliminado');

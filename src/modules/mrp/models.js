@@ -86,6 +86,7 @@ export const MRP_MODELS = {
     archivable: true,
     fields: {
       requerimiento: { type: 'INTEGER', notNull: true },
+      codigo: { type: 'TEXT', default: '' },
       fecha: { type: 'TEXT' },
       fecha_est: { type: 'TEXT' },
       estado: { type: 'TEXT', notNull: true, default: 'Confirmado' },

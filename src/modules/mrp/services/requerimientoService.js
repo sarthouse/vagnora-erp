@@ -10,7 +10,7 @@ export const REQUERIMIENTO_SM = createStateMachine({
   [ESTADOS_REQUERIMIENTO.ENTREGADO]: [],
   [ESTADOS_REQUERIMIENTO.CANCELADO]: [],
 }, { label: 'Requerimiento de Producción' });
-import { convertUnitFromDb } from '../../base/services/configService.js';
+import { convertUnitFromDb, getNextNumeroDocumento, resolveNumeroDocumento } from '../../base/services/configService.js';
 import { listProductosFabricablesConCurva } from './curvaService.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { resolveVariantForPlantilla } from './presupuestoService.js';
@@ -21,7 +21,7 @@ class RequerimientoRepository extends BaseRepository {
     super({
       table: 'requerimientos',
       defaultOrder: 'requerimiento DESC',
-      columns: ['requerimiento', 'fecha', 'fecha_est', 'estado', 'contacto_id', 'venta_id', 'plantilla_id', 'receta_id', 'taller_id', 'compl', 'r_num', 'observaciones', 'armado', 'archivado'],
+      columns: ['requerimiento', 'codigo', 'fecha', 'fecha_est', 'estado', 'contacto_id', 'venta_id', 'plantilla_id', 'receta_id', 'taller_id', 'compl', 'r_num', 'observaciones', 'armado', 'archivado'],
     });
   }
 }
@@ -341,16 +341,34 @@ export class RequerimientoService {
   if (b.venta_id && !ventaVinculoRepo.findById(Number(b.venta_id))) {
     throw new Error('La venta vinculada al requerimiento no existe.');
   }
-  const maxRow = requerimientoRepo.query().select('requerimiento').orderBy('requerimiento', 'DESC').limit(1).get();
-  const nextRequerimiento = (b.requerimiento ?? b.pedido) ? Number(b.requerimiento ?? b.pedido) : ((maxRow?.requerimiento || 0) + 1);
+  const manualNumero = (b.requerimiento ?? b.pedido) ? Number(b.requerimiento ?? b.pedido) : null;
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const fechaEst = b.fecha_est || addDaysISO(fecha, 40);
   const plantillaId = b.plantilla_id ? Number(b.plantilla_id) : null;
   const lineas = sanitizeLineas(b.lineas);
 
   return requerimientoRepo.transaction(() => {
+    // Número visible por secuencia REQ-###### (atómica por empresa, sin reuso);
+    // el entero interno se conserva para lote/entregas y la unicidad compuesta.
+    let nextRequerimiento;
+    let codigoReq;
+    if (manualNumero) {
+      nextRequerimiento = manualNumero;
+      codigoReq = resolveNumeroDocumento('requerimiento', b.codigo || `REQ-${String(manualNumero).padStart(6, '0')}`);
+    } else {
+      try {
+        const seq = getNextNumeroDocumento('requerimiento', null, { advance: true });
+        nextRequerimiento = seq.siguiente;
+        codigoReq = seq.numero;
+      } catch {
+        const maxRow = requerimientoRepo.query().select('requerimiento').orderBy('requerimiento', 'DESC').limit(1).get();
+        nextRequerimiento = (maxRow?.requerimiento || 0) + 1;
+        codigoReq = `REQ-${String(nextRequerimiento).padStart(6, '0')}`;
+      }
+    }
     const requerimientoId = requerimientoRepo.create({
       requerimiento: nextRequerimiento,
+      codigo: codigoReq,
       fecha,
       fecha_est: fechaEst,
       estado: b.estado || ESTADOS_REQUERIMIENTO.BORRADOR,
@@ -370,7 +388,7 @@ export class RequerimientoService {
     }
 
     snapshotInsumosForRequerimiento(requerimientoId, plantillaId, lineas, b.receta_id);
-    return { id: requerimientoId, requerimiento: nextRequerimiento };
+    return { id: requerimientoId, requerimiento: nextRequerimiento, codigo: codigoReq };
   });
 }
 
@@ -420,6 +438,11 @@ export class RequerimientoService {
     const nextRecetaId = b.receta_id !== undefined ? (b.receta_id ? Number(b.receta_id) : null) : (existing.receta_id || null);
     requerimientoRepo.update(id, {
       requerimiento: (b.requerimiento !== undefined || b.pedido !== undefined) ? Number(b.requerimiento ?? b.pedido) : existing.requerimiento,
+      codigo: b.codigo !== undefined
+        ? resolveNumeroDocumento('requerimiento', b.codigo)
+        : ((b.requerimiento !== undefined || b.pedido !== undefined) && Number(b.requerimiento ?? b.pedido) !== Number(existing.requerimiento)
+          ? `REQ-${String(Number(b.requerimiento ?? b.pedido)).padStart(6, '0')}`
+          : (existing.codigo || '')),
       fecha: b.fecha !== undefined ? b.fecha : existing.fecha,
       fecha_est: b.fecha_est !== undefined ? b.fecha_est : existing.fecha_est,
       estado: nextEstado,

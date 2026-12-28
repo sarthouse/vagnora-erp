@@ -90,6 +90,7 @@ const DEFAULT_SECUENCIAS = [
   { codigo: 'remito_fiscal', nombre: 'Remitos Fiscales R', dominio: 'inventario', prefijo: 'REM', sufijo: '', padding: 8, siguiente_numero: 1, usa_punto_venta: 1, activo: 1 },
   { codigo: 'operacion_stock', nombre: 'Operaciones de Stock', dominio: 'inventario', prefijo: 'STK-', sufijo: '', padding: 5, siguiente_numero: 1, usa_punto_venta: 0, activo: 1 },
   { codigo: 'orden', nombre: 'Órdenes de Producción', dominio: 'produccion', prefijo: 'OP-', sufijo: '', padding: 5, siguiente_numero: 1, usa_punto_venta: 0, activo: 1 },
+  { codigo: 'requerimiento', nombre: 'Requerimientos de Producción', dominio: 'produccion', prefijo: 'REQ-', sufijo: '', padding: 6, siguiente_numero: 1, usa_punto_venta: 0, activo: 1 },
   { codigo: 'pago', nombre: 'Órdenes de Pago', dominio: 'tesoreria', prefijo: 'OP', sufijo: '', padding: 8, siguiente_numero: 1, usa_punto_venta: 0, activo: 1 },
   { codigo: 'cobro', nombre: 'Recibos de Cobro', dominio: 'tesoreria', prefijo: 'RC', sufijo: '', padding: 8, siguiente_numero: 1, usa_punto_venta: 0, activo: 1 },
   { codigo: 'retencion', nombre: 'Certificados de Retención', dominio: 'tesoreria', prefijo: 'RET-', sufijo: '', padding: 8, siguiente_numero: 1, usa_punto_venta: 0, activo: 1 },

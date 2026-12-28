@@ -5,6 +5,7 @@
   - [Producción y despliegue](PRODUCCION.md)
   - [Integraciones](INTEGRACIONES.md)
   - [Manual de usuario](MANUAL.md)
+  - [Para contadores](CONTADORES.md)
 - **Módulos y capacidades**
   - [Recorrido rápido por módulos](MODULOS.md)
 - **API Pública**

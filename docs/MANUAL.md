@@ -54,7 +54,7 @@ Facturas de proveedor y órdenes de compra. La orden precede a la factura: se em
 ![Listado de compras con su saldo pendiente de pago.](assets/manual/compras.png)
 
 - Creá la orden de compra con proveedor, líneas y fecha de entrega estimada. Las cantidades se normalizan solas al mínimo y múltiplo de la tarifa del proveedor. Si configuraste un **monto de aprobación** (Configuración), las órdenes que lo superan quedan *Pendientes de Aprobación* hasta que las envíe un usuario con el permiso «Compras · Aprobar órdenes». Y desde el **pronóstico de ventas** (Flujo de Stock) podés generar la orden de compra en borrador con la cantidad sugerida y el proveedor habitual, en un click.
-- Al recibir la factura del proveedor, registrala contra la orden: las líneas traen el snapshot de presentación si era compra por caja o pack.
+- Al recibir la factura del proveedor, registrala contra la orden: las líneas traen la presentación elegida si era compra por caja o pack.
 - Al confirmar con recepción inmediata, el stock ingresa en unidades base y el último costo queda por unidad, nunca por paquete.
 - El pago se registra desde la ficha de la compra o desde Tesorería.
 - **Si sos monotributista y comprás como consumidor final** (ticket B/C sin crédito fiscal): cargá el precio neto más la alícuota como siempre; el asiento manda **todo el total al gasto** (el IVA no computable es costo), sin línea de crédito fiscal fantasma. Lo mismo aplica al revés en tus ventas: el ingreso queda por el total cobrado.
@@ -156,7 +156,7 @@ Cheques, préstamos y carpeta bancaria dentro de Tesorería, con vencimientos vi
 
 ## Contabilidad
 
-Partida doble completa: los documentos operativos generan sus asientos solos y los movimientos manuales se cargan contra el plan de cuentas.
+Partida doble completa: los documentos operativos generan sus asientos solos y los movimientos manuales se cargan contra el plan de cuentas. **Para el cierre mensual paso a paso y qué exportar, ver [Para contadores](CONTADORES.md).**
 
 ![Libro Diario: asientos automáticos de ventas, compras, caja y banco, y asientos manuales del diario general.](assets/manual/contabilidad.png)
 
