@@ -35,6 +35,7 @@ import {
   crearVentaDesdePedidoWoo,
   crearVentasHistoricasWoo,
   getWooAnalytics,
+  getWooCurvaAsistente,
   getWooPedidoDetalle,
   updateWooPedidoEstado,
   getWooPedidoNotes,
@@ -119,6 +120,17 @@ const router = createRouter()
     tienda_id: Number(query.get('tienda_id')) || null,
     agrupacion: query.get('agrupacion') || 'dia',
     dias: Number(query.get('dias')) || null,
+    q: query.get('q') || '',
+    categoria: query.get('categoria') || '',
+  }))
+
+  .get('/api/woo/analytics/curva', ({ query }) => getWooCurvaAsistente({
+    incluir_mock: query.get('incluir_mock') === '1',
+    tienda_id: Number(query.get('tienda_id')) || null,
+    q: query.get('q') || '',
+    categoria: query.get('categoria') || '',
+    ventana_dias: Number(query.get('ventana_dias')) || 90,
+    objetivo_dias: Number(query.get('objetivo_dias')) || 45,
   }))
 
   .post('/api/woo/pedidos/mock/clear', ({ body }) => limpiarPedidosMock({ tienda_id: body?.tienda_id || null }), { status: 200 })

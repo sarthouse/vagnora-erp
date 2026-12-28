@@ -10,7 +10,7 @@ export function normalizarAgrupacion(valor) {
 
 export function normalizarDiasPreset(valor) {
   const n = Number(valor);
-  return [7, 14, 30, 60, 90].includes(n) ? n : 0;
+  return [7, 14, 30, 60, 90, 180].includes(n) ? n : 0;
 }
 
 /**

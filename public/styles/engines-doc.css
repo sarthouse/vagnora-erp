@@ -469,6 +469,7 @@
 .ve-meta-count[hidden] { display: none; }
 .ve-detail-sidebar-close { display: none; align-self: flex-end; }
 @media (min-width: 1024px) {
+  .ve-detail-grid.has-sidebar { grid-template-columns: minmax(0, 1fr) 340px; }
   .ve-detail-ficha { align-self: stretch; }
   .ve-detail-sidebar { align-self: stretch; height: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; }
   .ve-detail-shell.ve-meta-cerrado .ve-detail-sidebar { display: none; }
