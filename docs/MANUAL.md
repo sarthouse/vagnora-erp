@@ -156,7 +156,7 @@ Cheques, préstamos y carpeta bancaria dentro de Tesorería, con vencimientos vi
 
 ## Contabilidad
 
-Partida doble completa: los documentos operativos generan sus asientos solos y los movimientos manuales se cargan contra el plan de cuentas.
+Partida doble completa: los documentos operativos generan sus asientos solos y los movimientos manuales se cargan contra el plan de cuentas. **Para el cierre mensual paso a paso y qué exportar, ver [Para contadores](CONTADORES.md).**
 
 ![Libro Diario: asientos automáticos de ventas, compras, caja y banco, y asientos manuales del diario general.](assets/manual/contabilidad.png)
 

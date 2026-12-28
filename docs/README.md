@@ -9,6 +9,8 @@
       <span class="hero-aud-label">¿Por dónde entro?</span>
       <a class="hero-aud" href="#/PRIMERA_IMPLEMENTACION">Soy usuario nuevo</a>
       <a class="hero-aud" href="#/PRODUCCION">Voy a implementar</a>
+      <a class="hero-aud" href="#/MANUAL">Soy comerciante</a>
+      <a class="hero-aud" href="#/CONTADORES">Soy contador</a>
       <a class="hero-aud" href="#/API_PUBLICA">Soy desarrollador</a>
     </div>
   </div>
@@ -41,7 +43,7 @@ Un ejemplo: vendés una campera en cuotas en el mostrador. En ese momento baja d
 
 ## ¿Para quién encaja?
 
-Para PyMEs argentinas que venden, compran y muchas veces producen. Si tu negocio es de alguno de estos rubros, Vagnora ya trae cargadas las unidades, categorías y etapas típicas de tu trabajo: [calzado](PRESENTACION_CALZADO.md), [gráficas e imprentas](PRESENTACION_GRAFICA.md), [textil e indumentaria](PRESENTACION_TEXTIL.md), [carpintería y muebles](PRESENTACION_CARPINTERIA.md) y [servicios y estudios](PRESENTACION_SERVICIOS.md).
+Para PyMEs argentinas que venden, compran y muchas veces producen. Si tenés un comercio de mostrador (con o sin tienda online), el preset **Genérico** del asistente inicial más el POS te deja vendiendo y cobrando el primer día. Si tu negocio es de alguno de estos rubros, Vagnora ya trae cargadas las unidades, categorías y etapas típicas de tu trabajo: [calzado](PRESENTACION_CALZADO.md), [gráficas e imprentas](PRESENTACION_GRAFICA.md), [textil e indumentaria](PRESENTACION_TEXTIL.md), [carpintería y muebles](PRESENTACION_CARPINTERIA.md) y [servicios y estudios](PRESENTACION_SERVICIOS.md).
 
 **No encaja si:**
 
@@ -116,7 +118,7 @@ La documentación se organiza en **4 pilares** (aprender / resolver / consultar 
 | Pilar | Audiencia | Dónde | Qué responde |
 |---|---|---|---|
 | Tutoriales (aprender) | Usuario nuevo | [Primera implementación](PRIMERA_IMPLEMENTACION.md) + tutoriales in-app (`public/modules/<mod>/tour.js`) | De cero a la primera operación funcionando, guiado |
-| Guías prácticas (resolver) | Usuario operativo | [Manual de usuario](MANUAL.md), [Integraciones](INTEGRACIONES.md), [Producción](PRODUCCION.md), [Seguridad operativa](SEGURIDAD_OPERATIVA.md) | Cómo resolver cada tarea o configuración concreta |
+| Guías prácticas (resolver) | Usuario operativo y contador | [Manual de usuario](MANUAL.md), [Para contadores](CONTADORES.md), [Integraciones](INTEGRACIONES.md), [Producción](PRODUCCION.md), [Seguridad operativa](SEGURIDAD_OPERATIVA.md) | Cómo resolver cada tarea o configuración concreta; el cierre mensual y fiscal, en orden |
 | Referencia (consultar) | Integradores y desarrollo | [API pública](API_PUBLICA.md), [Specs técnicas](SPECS_TECNICAS.md), [Componentes](COMPONENTES.md) | Contrato exacto: endpoints, parámetros, errores y límites |
 | Explicación (comprender) | Negocio y desarrollo | [Arquitectura](ARQUITECTURA.md), [Flujos funcionales](FLUJOS_FUNCIONALES.md), [Reglas de desarrollo](DEVELOPMENT_RULES.md), [Módulos](MODULOS.md) | Por qué el sistema funciona así: ciclos, decisiones y criterios |
 | Histórico / planificación | Todas | [Cambios](CAMBIOS.md), [Completados](COMPLETADOS.md), [Roadmap](ROADMAP_Y_SPECS_PENDIENTES.md) | Qué se entregó (por versión), qué se cerró y qué sigue pendiente |
