@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT, ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtNum, fmtDateAr } from '../../../lib/format.js';
+import { esc, exportRowsToCSV, fmtMoney, fmtNum, fmtDateAr } from '../../../lib/format.js';
 import { renderActionBtn } from '../../../lib/icons.js';
 import { mountCombobox, cleanupOrphanComboMenus } from '../../../lib/autocomplete.js';
 import {
@@ -668,7 +668,12 @@ export async function renderWooView() {
   let anaSerieMin = '0';
   let anaHasta = '';
   let anaAgrupacion = ['dia', 'semana', 'mes'].includes(localStorage.getItem('woo_ana_agrupacion')) ? localStorage.getItem('woo_ana_agrupacion') : 'dia';
-  let anaDiasPreset = (() => { const v = localStorage.getItem('woo_ana_dias'); return v === null ? '30' : (['7', '14', '30', '60', '90', ''].includes(v) ? v : '30'); })();
+  let anaDiasPreset = (() => { const v = localStorage.getItem('woo_ana_dias'); return v === null ? '30' : (['7', '14', '30', '60', '90', '180', ''].includes(v) ? v : '30'); })();
+  let anaProdQ = '';
+  let anaProdCat = '';
+  let anaCurvaVentana = '90';
+  let anaCurvaObjetivo = '45';
+  let anaCurvaData = null;
   const selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('woo_tienda_id') || 0) || null;
   const loadFailed = (fallback) => (err) => {
     toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -701,7 +706,7 @@ export async function renderWooView() {
     api('/api/woo/tiendas').catch(loadFailed([])),
     api(`/api/woo/config${qs}`).catch(loadFailed({})),
     api(`/api/woo/pedidos${qs}`).catch(loadFailed([])),
-    api(`/api/woo/analytics?incluir_mock=0&agrupacion=${anaAgrupacion}${anaDiasPreset ? `&dias=${anaDiasPreset}` : ''}${qsAmp}`).catch(loadFailed({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
+    api(`/api/woo/analytics?incluir_mock=0&agrupacion=${anaAgrupacion}${anaDiasPreset ? `&dias=${anaDiasPreset}` : ''}${qsAmp}`).catch(loadFailed({ kpis: {}, por_estado: [], top_productos: [], categorias_woo: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
     api(`/api/woo/productos${qs}`).catch(loadFailed([])),
     api(`/api/woo/clientes${qs}`).catch(loadFailed([])),
     api(`/api/woo/cupones${qs}`).catch(loadFailed([])),
@@ -739,6 +744,7 @@ export async function renderWooView() {
           <option value="30" ${anaDiasPreset === '30' ? 'selected' : ''}>Últimos 30 días</option>
           <option value="60" ${anaDiasPreset === '60' ? 'selected' : ''}>Últimos 60 días</option>
           <option value="90" ${anaDiasPreset === '90' ? 'selected' : ''}>Últimos 90 días</option>
+          <option value="180" ${anaDiasPreset === '180' ? 'selected' : ''}>Últimos 180 días</option>
           <option value="" ${anaDiasPreset === '' ? 'selected' : ''}>Personalizado</option>
         </select>
       </label>
@@ -786,15 +792,58 @@ export async function renderWooView() {
       <div id="woo-ana-serie-filters"></div>
       <div id="woo-ana-serie-table"></div>
     </div>
+    <div class="card mb-3">
+      <div class="card-header"><h3>Top Productos y Variantes</h3></div>
+      <div class="ve-toolbar-actions mb-md">
+        <label class="text-sm">Buscar producto
+          <input type="search" id="woo-ana-prod-q" placeholder="SKU o nombre…" aria-label="Buscar producto por SKU o nombre" />
+        </label>
+        <label class="text-sm">Categoría WooCommerce
+          <select id="woo-ana-prod-cat" aria-label="Filtrar por categoría WooCommerce">
+            <option value="">Todas</option>
+          </select>
+        </label>
+        <span class="muted text-sm">Los filtros acotan el Top y el asistente de curva; no cambian los KPIs del período.</span>
+      </div>
+      <div id="woo-ana-productos-sheet"></div>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header">
+        <div>
+          <h3>Asistente de curva de producción</h3>
+          <span class="muted text-sm" id="woo-ana-curva-meta">Unidades vendidas por variante en los últimos 180 días y sugerido según la ventana elegida. Solo informe: no crea requerimientos.</span>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-secondary" id="woo-ana-curva-csv">Exportar CSV</button>
+        </div>
+      </div>
+      <div class="ve-toolbar-actions mb-md">
+        <label class="text-sm">Ventana de cálculo
+          <select id="woo-ana-curva-ventana" aria-label="Ventana de cálculo del sugerido">
+            <option value="30" ${anaCurvaVentana === '30' ? 'selected' : ''}>30 días</option>
+            <option value="60" ${anaCurvaVentana === '60' ? 'selected' : ''}>60 días</option>
+            <option value="90" ${anaCurvaVentana === '90' ? 'selected' : ''}>90 días</option>
+            <option value="180" ${anaCurvaVentana === '180' ? 'selected' : ''}>180 días</option>
+          </select>
+        </label>
+        <label class="text-sm">Cubrir próximos días
+          <input type="number" id="woo-ana-curva-objetivo" min="1" max="365" value="${esc(anaCurvaObjetivo)}" aria-label="Días de cobertura del sugerido" />
+        </label>
+        <span class="muted text-sm">Sugerido = velocidad diaria de la ventana × (cobertura + lead) − disponible − en camino.</span>
+      </div>
+      <div id="woo-ana-curva-sheet"></div>
+    </div>
     <div class="form-grid">
       <div class="card">
-        <div class="card-header"><h3>Top Productos y Variantes</h3></div>
-        <div id="woo-ana-productos-sheet"></div>
+        <div class="card-header"><h3>Métodos de envío</h3></div>
+        <div id="woo-ana-envios-sheet"></div>
       </div>
       <div class="card">
-        <div class="card-header"><h3>Envíos, Provincias y Cupones</h3></div>
-        <div id="woo-ana-envios-sheet" class="mb-3"></div>
-        <div id="woo-ana-provincias-sheet" class="mb-3"></div>
+        <div class="card-header"><h3>Provincias</h3></div>
+        <div id="woo-ana-provincias-sheet"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3>Cupones usados</h3></div>
         <div id="woo-ana-cupones-sheet"></div>
       </div>
     </div>
@@ -1236,6 +1285,12 @@ export async function renderWooView() {
         drawSerieAna();
         {
           const factTotal = Number(ana.kpis?.facturacion_total || 0);
+          const catSel = root.querySelector('#woo-ana-prod-cat');
+          if (catSel && Array.isArray(ana.categorias_woo)) {
+            const prevQ = root.querySelector('#woo-ana-prod-q');
+            if (prevQ && document.activeElement !== prevQ) prevQ.value = anaProdQ;
+            catSel.innerHTML = `<option value="">Todas</option>${ana.categorias_woo.map(c => `<option value="${esc(c)}" ${c === anaProdCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
+          }
           renderDataTable(root.querySelector('#woo-ana-productos-sheet'), {
             rows: ana.top_productos || [],
             selectable: false,
@@ -1244,6 +1299,7 @@ export async function renderWooView() {
             columns: [
               { key: 'sku', label: 'SKU', width: 100 },
               { key: 'nombre', label: 'Producto', width: 210 },
+              { key: 'categoria', label: 'Categoría Woo', width: 160, render: r => esc(r.categoria || ((r.categorias || []).join(' / ') || '—')) },
               { key: 'cantidad', label: 'Unidades', width: 85, align: 'right' },
               { key: 'importe', label: 'Importe', width: 120, align: 'right', render: r => fmtMoney(r.importe) },
               {
@@ -1292,16 +1348,62 @@ export async function renderWooView() {
 
       renderAnalyticsSection(analytics);
 
+      const drawCurvaWoo = (data) => {
+        anaCurvaData = data || null;
+        const filas = data?.filas || [];
+        const meta = root.querySelector('#woo-ana-curva-meta');
+        if (meta && data) {
+          meta.textContent = `Ventana ${data.ventana_dias} días · Cobertura ${data.objetivo_dias} días · Hasta ${data.hasta || '—'} · Sugerido total: ${fmtNum(data.total_sugerido || 0)} uds · Ítems sin mapear excluidos: ${data.sin_mapear_count || 0}. Solo variantes vinculadas al ERP.`;
+        }
+        renderSpreadsheetTable(root.querySelector('#woo-ana-curva-sheet'), {
+          rows: filas,
+          compact: true,
+          readOnly: true,
+          emptyText: 'Sin ventas mapeadas en los últimos 180 días.',
+          columns: [
+            { key: 'categoria', label: 'Categoría Woo', width: 150, render: r => esc(r.categoria || ((r.categorias || []).join(' / ') || '—')) },
+            { key: 'sku', label: 'SKU', width: 100 },
+            { key: 'nombre', label: 'Producto / Variante', width: 210 },
+            { key: 'cantidad_30', label: '30d', width: 60, align: 'right' },
+            { key: 'cantidad_60', label: '60d', width: 60, align: 'right' },
+            { key: 'cantidad_90', label: '90d', width: 60, align: 'right' },
+            { key: 'cantidad_180', label: '180d', width: 65, align: 'right' },
+            { key: 'velocidad_diaria', label: 'Vel./día', width: 80, align: 'right', render: r => fmtNum(r.velocidad_diaria || 0, 2) },
+            { key: 'disponible', label: 'Disponible', width: 90, align: 'right', render: r => fmtNum(r.disponible || 0) },
+            { key: 'en_camino', label: 'En camino', width: 90, align: 'right', render: r => fmtNum(r.en_camino || 0) },
+            { key: 'sugerido', label: 'Sugerido', width: 90, align: 'right', render: r => `<strong>${fmtNum(r.sugerido || 0)}</strong>` },
+          ],
+        });
+      };
+
+      const cargarCurvaWoo = async () => {
+        const incluirMock = root.querySelector('#woo-ana-incluir-mock')?.checked ? '1' : '0';
+        const params = new URLSearchParams({
+          incluir_mock: incluirMock,
+          ventana_dias: anaCurvaVentana,
+          objetivo_dias: anaCurvaObjetivo || '45',
+        });
+        if (anaProdQ) params.set('q', anaProdQ);
+        if (anaProdCat) params.set('categoria', anaProdCat);
+        const tid = selectedTiendaId || config?.id;
+        if (tid) params.set('tienda_id', tid);
+        const fresh = await api(`/api/woo/analytics/curva?${params}`).catch(() => null);
+        if (fresh) drawCurvaWoo(fresh);
+      };
+
       const cargarAnaliticaWoo = async () => {
         const incluirMock = root.querySelector('#woo-ana-incluir-mock')?.checked ? '1' : '0';
         const params = new URLSearchParams({ incluir_mock: incluirMock, agrupacion: anaAgrupacion });
         if (anaDiasPreset) params.set('dias', anaDiasPreset);
         if (anaDesde) params.set('desde', anaDesde);
         if (anaHasta) params.set('hasta', anaHasta);
+        if (anaProdQ) params.set('q', anaProdQ);
+        if (anaProdCat) params.set('categoria', anaProdCat);
         const tid = selectedTiendaId || config?.id;
         if (tid) params.set('tienda_id', tid);
         const fresh = await api(`/api/woo/analytics?${params}`).catch(() => null);
         if (fresh) renderAnalyticsSection(fresh);
+        cargarCurvaWoo();
       };
       root.querySelector('#woo-ana-refresh')?.addEventListener('click', cargarAnaliticaWoo);
       root.querySelector('#woo-ana-agrupacion')?.addEventListener('change', (e) => { anaAgrupacion = e.target.value; localStorage.setItem('woo_ana_agrupacion', anaAgrupacion); cargarAnaliticaWoo(); });
@@ -1326,6 +1428,20 @@ export async function renderWooView() {
       };
       root.querySelector('#woo-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; limpiarPresetWoo(); cargarAnaliticaWoo(); });
       root.querySelector('#woo-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; limpiarPresetWoo(); cargarAnaliticaWoo(); });
+      root.querySelector('#woo-ana-prod-q')?.addEventListener('change', (e) => { anaProdQ = e.target.value.trim(); cargarAnaliticaWoo(); });
+      root.querySelector('#woo-ana-prod-cat')?.addEventListener('change', (e) => { anaProdCat = e.target.value; cargarAnaliticaWoo(); });
+      root.querySelector('#woo-ana-curva-ventana')?.addEventListener('change', (e) => { anaCurvaVentana = e.target.value; cargarCurvaWoo(); });
+      root.querySelector('#woo-ana-curva-objetivo')?.addEventListener('change', (e) => { anaCurvaObjetivo = e.target.value || '45'; cargarCurvaWoo(); });
+      root.querySelector('#woo-ana-curva-csv')?.addEventListener('click', () => {
+        const filas = anaCurvaData?.filas || [];
+        if (!filas.length) { toast('Sin filas para exportar en el asistente de curva.', true); return; }
+        exportRowsToCSV(
+          ['Categoría Woo', 'SKU', 'Producto', 'Und 30d', 'Und 60d', 'Und 90d', 'Und 180d', 'Vel/día', 'Disponible', 'En camino', 'Lead días', 'Sugerido'],
+          filas.map(r => [r.categoria || (r.categorias || []).join(' / '), r.sku, r.nombre, r.cantidad_30, r.cantidad_60, r.cantidad_90, r.cantidad_180, r.velocidad_diaria, r.disponible, r.en_camino, r.lead_time_dias, r.sugerido]),
+          `woo_curva_asistente_${new Date().toISOString().slice(0, 10)}.csv`,
+        );
+      });
+      cargarCurvaWoo();
 
       let wooPedPill = 'all';
       let wooPedSearch = '';
