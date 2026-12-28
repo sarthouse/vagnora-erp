@@ -1,9 +1,5 @@
 mark.msg-hl { background: var(--warn-bg); color: var(--warn-text); border-radius: 2px; padding: 0 2px; }
 
-@media (min-width: 1024px) {
-  .ve-detail-grid.has-sidebar { grid-template-columns: minmax(0, 1fr) 340px; }
-}
-
 @media (max-width: 1100px) {
   .ve-doc-fields-grid,
   .form-grid {
