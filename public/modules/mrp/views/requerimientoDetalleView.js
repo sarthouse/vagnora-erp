@@ -220,16 +220,29 @@ export async function renderRequerimientoDetalleView({ id }) {
         compact: true,
         pasteEnabled: false,
         showDirty: false,
-        copyActions: { image: true, text: true },
+        copyActions: {
+          image: true,
+          text: true,
+          title: `Requerimiento #${requerimiento.requerimiento} — ${requerimiento.plantilla_nombre || ''}`,
+          subtitle: `Fecha: ${requerimiento.fecha || '-'} · Entrega estimada: ${requerimiento.fecha_est || '-'} · Cliente: ${requerimiento.contacto_nombre || '-'} · Estado: ${requerimiento.estado || '-'} · Total: ${requerimiento.cantidad} u. · Pendiente: ${pendTotal} u.`,
+        },
         exportFilename: `requerimiento_${requerimiento.requerimiento}_detalle.csv`,
         columns: [
+          {
+            key: 'sku',
+            label: 'Código',
+            type: 'readonly',
+            nowrap: true,
+            width: 110,
+            render: (l) => l.sku ? `<code>${esc(l.sku)}</code>` : '<span class="muted">—</span>',
+          },
           {
             key: 'producto_nombre',
             label: 'Producto',
             type: 'readonly',
             render: (l) => {
               const nombre = l.producto_nombre || l.combinacion || '-';
-              const detalle = [l.sku, l.combinacion].filter(Boolean).join(' · ');
+              const detalle = l.combinacion && l.combinacion !== nombre ? l.combinacion : '';
               return `<strong>${esc(nombre)}</strong>${detalle ? `<div class="muted text-sm">${esc(detalle)}</div>` : ''}`;
             },
           },
@@ -252,6 +265,7 @@ export async function renderRequerimientoDetalleView({ id }) {
         ],
         tfootHtml: `
           <tr>
+            <td></td>
             <td><strong>Total</strong></td>
             <td class="num"><strong>${fmtNum(requerimiento.cantidad)}</strong></td>
             <td class="num"><strong>${fmtNum(pendTotal)}</strong></td>
@@ -281,15 +295,17 @@ export async function renderRequerimientoDetalleView({ id }) {
           { key: 'categoria', label: 'Categoría', type: 'readonly', render: (item) => `<span class="badge badge-muted">${esc(item.categoria)}</span>` },
           { key: 'proveedor_nombre', label: 'Proveedor', type: 'readonly', render: (item) => esc(item.proveedor_nombre || '-') },
           { key: 'cantidad_requerida', label: 'Req. Exacto', type: 'readonly', align: 'right', nowrap: true, render: (item) => fmtNum(item.cantidad_requerida) },
+          { key: 'stock_disponible', label: 'Stock disponible', type: 'readonly', align: 'right', nowrap: true, render: (item) => item.tipo === TIPOS_PRODUCTO.SERVICIO ? '-' : fmtNum(item.stock_disponible) },
+          { key: 'faltante', label: 'Falta', type: 'readonly', align: 'right', nowrap: true, render: (item) => item.tipo === TIPOS_PRODUCTO.SERVICIO ? '-' : (Number(item.faltante) > 0 ? `<strong>${fmtNum(item.faltante)}</strong>` : '<span class="muted">0</span>') },
           { key: 'minimo_compra', label: 'Mín. Compra', type: 'readonly', align: 'right', nowrap: true, render: (item) => item.tipo === TIPOS_PRODUCTO.SERVICIO ? '-' : fmtNum(item.minimo_compra) },
-          { key: 'cantidad_a_comprar', label: 'A Comprar', type: 'readonly', align: 'right', nowrap: true, render: (item) => `<strong>${fmtNum(item.cantidad_a_comprar)}</strong>` },
+          { key: 'cantidad_a_comprar', label: 'Lote de compra', type: 'readonly', align: 'right', nowrap: true, render: (item) => `<strong>${fmtNum(item.cantidad_a_comprar)}</strong>` },
           { key: 'udm', label: 'UdM', type: 'readonly', nowrap: true },
           { key: 'precio_unitario', label: 'Precio Unit.', type: 'readonly', align: 'right', nowrap: true, render: (item) => fmtMoney(item.precio_unitario) },
           { key: 'subtotal', label: 'Subtotal', type: 'readonly', align: 'right', nowrap: true, render: (item) => `<strong>${fmtMoney(item.subtotal)}</strong>` },
         ],
         tfootHtml: snapshot.length > 0 ? `
           <tr>
-            <td colspan="10"><strong>Total Materiales y Servicios Snapshot</strong></td>
+            <td colspan="12"><strong>Total Materiales y Servicios Snapshot</strong></td>
             <td class="num"><strong>${fmtMoney(totalCosto)}</strong></td>
           </tr>
         ` : '',
@@ -322,7 +338,7 @@ export async function renderRequerimientoDetalleView({ id }) {
       });
 
       container.querySelector('#btn-export-snapshot')?.addEventListener('click', () => {
-        const header = ['Producto', 'Categoria', 'Proveedor', 'Requerido', 'MinimoCompra', 'AComprar', 'UdM', 'PrecioUnitario', 'Subtotal', 'Comprado'];
+        const header = ['Producto', 'Categoria', 'Proveedor', 'Requerido', 'StockDisponible', 'Falta', 'MinimoCompra', 'LoteCompra', 'UdM', 'PrecioUnitario', 'Subtotal', 'Comprado'];
         const lines = [header.join(',')];
         for (const s of snapshot) {
           lines.push([
@@ -330,6 +346,8 @@ export async function renderRequerimientoDetalleView({ id }) {
             `"${(s.categoria || '').replace(/"/g, '""')}"`,
             `"${(s.proveedor_nombre || '').replace(/"/g, '""')}"`,
             s.cantidad_requerida,
+            s.stock_disponible ?? '',
+            s.faltante ?? '',
             s.minimo_compra,
             s.cantidad_a_comprar,
             `"${s.udm}"`,

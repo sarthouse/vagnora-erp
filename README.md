@@ -4,7 +4,7 @@
   <h3>Vagnora ERP: sistema open source con MRP, MES, contabilidad y facturación ARCA para PyMEs argentinas</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/Estado-Beta%20(v0.10.0)-orange?style=flat-square" alt="Beta" />
+    <img src="https://img.shields.io/badge/Estado-Beta%20(v0.10.1)-orange?style=flat-square" alt="Beta" />
     <img src="https://img.shields.io/badge/Licencia-GPL--3.0-blue?style=flat-square" alt="GPL-3.0" />
     <img src="https://img.shields.io/badge/Node.js-22.5%2B%20%7C%2024-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
     <img src="https://img.shields.io/badge/SQLite-Nativo%20(node%3Asqlite)-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite Nativo" />
@@ -13,7 +13,7 @@
   </p>
 
   <blockquote>
-    <strong>Nota:</strong> El proyecto se encuentra en <strong>Beta activa (v0.10.0)</strong>: el núcleo productivo (ventas, compras, stock, producción, tesorería, contabilidad y facturación) es estable y usable en PyMEs locales, pero los esquemas pueden evolucionar —con cambios incompatibles rotulados en el changelog— antes de alcanzar la versión <code>1.0</code>. Los criterios de salida a la 1.0 viven en <code>docs/DEVELOPMENT_RULES.md</code>.
+    <strong>Nota:</strong> El proyecto se encuentra en <strong>Beta activa (v0.10.1)</strong>: el núcleo productivo (ventas, compras, stock, producción, tesorería, contabilidad y facturación) es estable y usable en PyMEs locales, pero los esquemas pueden evolucionar —con cambios incompatibles rotulados en el changelog— antes de alcanzar la versión <code>1.0</code>. Los criterios de salida a la 1.0 viven en <code>docs/DEVELOPMENT_RULES.md</code>.
   </blockquote>
 </div>
 
