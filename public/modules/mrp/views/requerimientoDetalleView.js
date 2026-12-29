@@ -291,7 +291,7 @@ export async function renderRequerimientoDetalleView({ id }) {
       }] : []),
       ...(requerimiento.estado !== ESTADOS_REQUERIMIENTO.CANCELADO ? [{ label: '+ Crear Venta', href: `/ventas/nueva?requerimiento_id=${requerimiento.id}` }] : []),
       { label: 'Imprimir requerimiento', onClick: async () => { await openPdfFromGetEndpoint(`/api/print/requerimiento/${requerimiento.id}/pdf`); } },
-      { label: 'Editar requerimiento', href: `/requerimientos/${requerimiento.id}/editar` },
+      ...(isBorrador ? [{ label: 'Editar requerimiento', href: `/requerimientos/${requerimiento.id}/editar` }] : []),
       ...(!isBorrador && requerimiento.plantilla_id && ![ESTADOS_REQUERIMIENTO.CANCELADO, ESTADOS_REQUERIMIENTO.ENTREGADO].includes(requerimiento.estado) && pendTotal > 0 ? [{
         label: 'Repartir en órdenes',
         primary: true,

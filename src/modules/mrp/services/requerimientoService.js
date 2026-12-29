@@ -456,6 +456,14 @@ export class RequerimientoService {
   if (nextEstado !== existing.estado) {
     REQUERIMIENTO_SM.assertTransition(existing.estado, nextEstado, { allowSame: true });
   }
+  // Fuera de borrador el requerimiento está congelado: solo se permiten
+  // observaciones y transiciones de estado válidas.
+  if (existing.estado !== ESTADOS_REQUERIMIENTO.BORRADOR) {
+    const clavesEstructurales = ['plantilla_id', 'receta_id', 'fecha', 'fecha_est', 'contacto_id', 'venta_id', 'taller_id', 'compl', 'r_num', 'codigo', 'requerimiento', 'pedido'];
+    if (b.lineas !== undefined || clavesEstructurales.some(k => b[k] !== undefined)) {
+      throw new Error(`Un requerimiento ${String(existing.estado).toLowerCase()} no se puede editar: solo se permiten observaciones`);
+    }
+  }
   return requerimientoRepo.transaction(() => {
     const nextPlantillaId = b.plantilla_id !== undefined ? (b.plantilla_id ? Number(b.plantilla_id) : null) : existing.plantilla_id;
     const nextRecetaId = b.receta_id !== undefined ? (b.receta_id ? Number(b.receta_id) : null) : (existing.receta_id || null);
@@ -487,7 +495,7 @@ export class RequerimientoService {
         requerimientoLineaRepo.create({ requerimiento_id: id, producto_id: l.producto_id, cantidad: l.cantidad });
       }
     }
-    if (Array.isArray(b.lineas) || b.plantilla_id !== undefined || b.receta_id !== undefined) {
+    if (existing.estado === ESTADOS_REQUERIMIENTO.BORRADOR && (Array.isArray(b.lineas) || b.plantilla_id !== undefined || b.receta_id !== undefined)) {
       const lineasActuales = lineasParaSnapshot || requerimientoLineaRepo.query().select('producto_id, cantidad').where('requerimiento_id', id).all();
       this.snapshotInsumosForRequerimiento(id, nextPlantillaId, lineasActuales, nextRecetaId);
     }
@@ -496,6 +504,11 @@ export class RequerimientoService {
 }
 
   deleteRequerimiento(id) {
+    const existing = this.requerimientoRepo.findById(id);
+    if (!existing) return false;
+    if (existing.estado !== ESTADOS_REQUERIMIENTO.BORRADOR) {
+      throw new Error('Solo se puede borrar un requerimiento en borrador');
+    }
     return this.requerimientoRepo.delete(id);
   }
 

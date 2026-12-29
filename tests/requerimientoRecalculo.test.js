@@ -5,7 +5,7 @@ import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { ESTADOS_REQUERIMIENTO } from '../src/core/stateMachine.js';
 import { createReceta, addRecetaLinea, updateRecetaLinea, recetaLineaRepo } from '../src/modules/mrp/services/recetaService.js';
-import { createRequerimiento, recalcularBorradoresDeReceta } from '../src/modules/mrp/services/requerimientoService.js';
+import { createRequerimiento, recalcularBorradoresDeReceta, updateRequerimiento, deleteRequerimiento, requerimientoRepo } from '../src/modules/mrp/services/requerimientoService.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 
@@ -63,5 +63,35 @@ test('Snapshot de requerimiento: precio a costo y recálculo automático solo en
     // Receta inexistente: sin efecto.
     assert.deepEqual(recalcularBorradoresDeReceta(999999), { recargados: 0, total: 0 });
     assert.ok(recetaLineaRepo.findById(lineaId));
+  });
+});
+
+test('Requerimiento confirmado: congelado salvo observaciones; borrar solo en borrador', async () => {
+  await withIsolatedDb(() => {
+    const pltId = plantillaRepo.create({ nombre: 'Zapato Test 2', codigo: 'ZT2' });
+    const prodId = productoRepo.create({ plantilla_id: pltId, sku: 'ZT2-40', nombre: 'Zapato Test 2 (40)' });
+    const crear = (estado) => createRequerimiento({
+      plantilla_id: pltId,
+      fecha: '2026-12-28',
+      estado,
+      lineas: [{ producto_id: prodId, cantidad: 2 }],
+    });
+
+    const confirmado = crear(ESTADOS_REQUERIMIENTO.CONFIRMADO);
+    assert.throws(
+      () => updateRequerimiento(confirmado.id, { lineas: [{ producto_id: prodId, cantidad: 9 }] }),
+      /no se puede editar/
+    );
+    assert.throws(
+      () => updateRequerimiento(confirmado.id, { fecha: '2027-01-01' }),
+      /no se puede editar/
+    );
+    assert.equal(updateRequerimiento(confirmado.id, { observaciones: 'revisado' }), true);
+    assert.equal(requerimientoRepo.findById(confirmado.id).observaciones, 'revisado');
+    assert.throws(() => deleteRequerimiento(confirmado.id), /Solo se puede borrar/);
+
+    const borrador = crear(ESTADOS_REQUERIMIENTO.BORRADOR);
+    assert.equal(updateRequerimiento(borrador.id, { lineas: [{ producto_id: prodId, cantidad: 7 }] }), true);
+    assert.ok(deleteRequerimiento(borrador.id));
   });
 });
