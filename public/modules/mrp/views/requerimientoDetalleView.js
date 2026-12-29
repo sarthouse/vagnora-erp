@@ -150,11 +150,11 @@ export async function renderRequerimientoDetalleView({ id }) {
             bar.innerHTML = tareas.map((t, i) => {
               const cap = capacidadDe(t.taller_id);
               const tot = totalTarea(t);
-              const capTxt = !t.taller_id ? 'Sin taller' : (cap === null ? 'Sin centro cargado' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
+              const capTxt = !t.taller_id ? 'Sin taller' : (cap === null ? '<a href="/produccion/seguimiento" data-link>Sin centro cargado</a>' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
               return `<div class="form-grid mb-sm">
                 <label><span>Tarea ${String.fromCharCode(65 + i)} — Lote</span><input type="text" class="rep-lote" data-i="${i}" value="${esc(t.lote)}" placeholder="Código de la orden" /></label>
                 <label><span>Taller</span><select class="rep-taller" data-i="${i}"><option value="">Sin taller por defecto</option>${(talleres || []).map((x) => `<option value="${x.id}" ${String(t.taller_id) === String(x.id) ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
-                <div class="muted text-sm rep-cap" data-i="${i}">${esc(capTxt)} · Total: <strong>${fmtNum(tot)}</strong></div>
+                <div class="muted text-sm rep-cap" data-i="${i}">${capTxt} · Total: <strong>${fmtNum(tot)}</strong></div>
                 ${tareas.length > 1 ? `<div><button type="button" class="btn rep-quitar" data-i="${i}">Quitar tarea</button></div>` : ''}
               </div>`;
             }).join('');
@@ -250,8 +250,8 @@ export async function renderRequerimientoDetalleView({ id }) {
             if (!tareas[i]) return;
             const cap = capacidadDe(tareas[i].taller_id);
             const tot = totalTarea(tareas[i]);
-            const capTxt = !tareas[i].taller_id ? 'Sin taller' : (cap === null ? 'Sin centro cargado' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
-            div.innerHTML = `${esc(capTxt)} · Total: <strong>${fmtNum(tot)}</strong>`;
+            const capTxt = !tareas[i].taller_id ? 'Sin taller' : (cap === null ? '<a href="/produccion/seguimiento" data-link>Sin centro cargado</a>' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
+            div.innerHTML = `${capTxt} · Total: <strong>${fmtNum(tot)}</strong>`;
           });
         };
 
