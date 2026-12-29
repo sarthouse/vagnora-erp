@@ -64,7 +64,7 @@ test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para
     const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo test', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
     const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
     const modProd = prodSvc.listProductos({ plantilla_id: modPltId })[0];
-    productoRepo.update(modProd.id, { sku: 'MOD-40' });
+    productoRepo.update(modProd.id, { sku: 'MOD-40', combinacion_json: JSON.stringify({ Talle: '40' }) });
 
     const recId = recetaSvc.createReceta({ plantilla_id: modPltId, nombre: 'Receta test', activa: true });
     recetaSvc.addRecetaLinea(recId, { producto_id: insumoProd.id, coeficiente: 2, udm_receta: 'unidades' });
@@ -82,6 +82,7 @@ test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para
     assert.equal(det.snapshot.length, 1);
     assert.equal(det.snapshot[0].sku, 'CUERO-01', 'el snapshot guardó el SKU del insumo');
     assert.equal(Number(det.snapshot[0].cantidad_requerida), 6, '3 pares x coeficiente 2');
+    assert.equal(det.pendiente.lineas[0].combinacion, '40', 'el pendiente expone el valor de atributo de la variante');
 
     // Snapshot viejo sin sku: el detalle lo completa desde el producto actual.
     insumoRepo.update(det.snapshot[0].id, { sku: '' });

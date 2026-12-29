@@ -81,6 +81,13 @@ function diffDaysISO(startIso, endIso) {
   return diff >= 0 ? diff : null;
 }
 
+function etiquetaCombinacion(raw) {
+  try {
+    const o = JSON.parse(raw || '{}');
+    return Object.values(o || {}).filter((v) => v !== undefined && v !== null && v !== '').join(' · ');
+  } catch { return ''; }
+}
+
 function sanitizeLineas(lineas) {
   return (Array.isArray(lineas) ? lineas : [])
     .map(l => ({
@@ -545,7 +552,7 @@ export class RequerimientoService {
     .all();
 
   const pedLineas = requerimientoLineaRepo.query('pl')
-    .select('pl.*, p.nombre as producto_nombre, p.sku')
+    .select('pl.*, p.nombre as producto_nombre, p.sku, p.combinacion_json')
     .innerJoin('productos', 'p', 'p.id', 'pl.producto_id')
     .all();
 
@@ -589,6 +596,7 @@ export class RequerimientoService {
         producto_id: pl.producto_id,
         producto_nombre: pl.producto_nombre,
         sku: pl.sku,
+        combinacion: etiquetaCombinacion(pl.combinacion_json),
         requerimiento: pedCant,
         entregado: entCant,
         pendiente: Number((pedCant - entCant).toFixed(4)),
