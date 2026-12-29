@@ -683,6 +683,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
         el.classList.remove('is-saving');
         el.classList.add('is-error');
         el.innerHTML = renderCellDisplay(row, col, r);
+        toast(err?.message || 'No se pudo guardar el registro', true);
       }
       return;
     }
@@ -698,6 +699,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
         el.classList.remove('is-saving');
         el.classList.add('is-error');
         el.innerHTML = renderCellDisplay(row, col, r);
+        toast(err?.message || 'No se pudo guardar el cambio', true);
       }
     } else {
       el.classList.remove('is-saving');

@@ -92,9 +92,12 @@ export async function renderSeguimientoProduccionView() {
     rows: centrosRows,
     compact: true,
     emptyText: 'Sin centros de trabajo cargados.',
-    defaultNewRow: () => ({ nombre: '', tipo: 'interno', contacto_id: null, capacidad_unidades_dia: 0, activo: 1 }),
+    defaultNewRow: () => ({ nombre: '', tipo: 'taller', contacto_id: null, capacidad_unidades_dia: 0, activo: 1 }),
     onCreateRow: async ({ row }) => {
+      // Alta diferida: no crear hasta tener nombre y (si es taller) el contacto,
+      // así el orden de carga no importa y no nace un interno prematuro.
       if (!String(row.nombre || '').trim()) return false;
+      if (row.tipo === 'taller' && !row.contacto_id) return false;
       const res = await api('/api/centros-trabajo', {
         method: 'POST',
         body: {
@@ -105,6 +108,9 @@ export async function renderSeguimientoProduccionView() {
         },
       });
       if (res?.id) row.id = res.id;
+      row.contacto_nombre = row.contacto_id
+        ? ((talleresCap || []).find(t => Number(t.id) === Number(row.contacto_id))?.nombre || '')
+        : '';
       toast('Centro de trabajo guardado');
       return true;
     },
@@ -135,6 +141,10 @@ export async function renderSeguimientoProduccionView() {
     },
     onCellChange: async ({ row }) => {
       if (!row.id) return;
+      if (row.tipo === 'taller' && !row.contacto_id) {
+        toast('Elegí el taller para el centro de tipo Taller', true);
+        return;
+      }
       await api(`/api/centros-trabajo/${row.id}`, {
         method: 'PUT',
         body: {
@@ -145,6 +155,9 @@ export async function renderSeguimientoProduccionView() {
           activo: Number(row.activo) ? 1 : 0,
         },
       });
+      row.contacto_nombre = row.contacto_id
+        ? ((talleresCap || []).find(t => Number(t.id) === Number(row.contacto_id))?.nombre || '')
+        : '';
       toast('Centro de trabajo guardado');
     },
   });
