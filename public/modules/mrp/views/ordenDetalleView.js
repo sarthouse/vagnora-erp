@@ -8,16 +8,17 @@ import { fetchCustomFieldDefs } from '../../../lib/customFieldsHelper.js';
 
 export async function renderOrdenDetalleView({ id }) {
   const root = document.getElementById('app-view');
-  const [detail, talleres, operaciones, compras, planCuentas, ordenCfDefs, empleados, selloOrden] = await Promise.all([
+  const [detail, talleresResp, operaciones, compras, planCuentas, ordenCfDefs, empleados, selloOrden] = await Promise.all([
     api(`/api/ordenes/${id}`),
-    api(`/api/mrp/ordenes/${id}/sello`).catch(() => null),
-    api('/api/contactos?es_taller=1'),
+    api('/api/contactos?es_taller=1').catch(() => []),
     api('/api/operaciones-stock').catch(() => []),
     api('/api/compras').catch(() => []),
     api('/api/tesoreria/plan-cuentas').catch(() => []),
     fetchCustomFieldDefs('ordenes_produccion'),
     api('/api/nomina/empleados').catch(() => []),
+    api(`/api/mrp/ordenes/${id}/sello`).catch(() => null),
   ]);
+  const talleres = Array.isArray(talleresResp) ? talleresResp : (talleresResp?.items || talleresResp?.rows || []);
 
   const { orden, lineas, etapas, insumos, movimientos } = detail;
   const opsOrden = (operaciones || []).filter(o => o.referencia_tipo === 'orden' && Number(o.referencia_id) === Number(id));
