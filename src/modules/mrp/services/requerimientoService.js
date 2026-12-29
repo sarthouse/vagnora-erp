@@ -1,5 +1,8 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { createStateMachine, ESTADOS_REQUERIMIENTO, ESTADOS_ORDEN, TIPOS_PRODUCTO } from '../../../core/stateMachine.js';
+import { createLogger } from '../../../core/logger.js';
+
+const log = createLogger('mrp-requerimientos');
 
 export const REQUERIMIENTO_SM = createStateMachine({
   [ESTADOS_REQUERIMIENTO.SOLICITADO]: [ESTADOS_REQUERIMIENTO.CONFIRMADO, ESTADOS_REQUERIMIENTO.CANCELADO],
@@ -15,7 +18,7 @@ import { getIngresadoPorOrdenMap } from './produccionCierreHelper.js';
 import { listProductosFabricablesConCurva } from './curvaService.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { resolveVariantForPlantilla } from './presupuestoService.js';
-import { applicableQtyForLine, getActiveRecetaForPlantilla } from './recetaService.js';
+import { applicableQtyForLine, getActiveRecetaForPlantilla, recetaRepo } from './recetaService.js';
 
 class RequerimientoRepository extends BaseRepository {
   constructor() {
@@ -139,7 +142,7 @@ export class RequerimientoService {
 
   if (recetaId) {
     const rLineas = recetaLineaRepo.query('rl')
-      .select("p.id as producto_id, p.plantilla_id, p.nombre, p.sku, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json, rl.etapa_id, rl.receta_etapa_id, COALESCE(re.nombre, ec.nombre, '') as etapa_nombre, COALESCE(re.orden, ec.orden, 999) as etapa_orden")
+      .select("p.id as producto_id, p.plantilla_id, p.nombre, p.sku, pt.tipo, pt.categoria, pt.udm, COALESCE(NULLIF(p.costo, 0), p.precio, 0) as precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json, rl.etapa_id, rl.receta_etapa_id, COALESCE(re.nombre, ec.nombre, '') as etapa_nombre, COALESCE(re.orden, ec.orden, 999) as etapa_orden")
       .innerJoin('productos', 'p', 'p.id', 'rl.producto_id')
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .leftJoin('contactos', 'c', 'c.id', 'pt.proveedor_id')
@@ -228,6 +231,41 @@ export class RequerimientoService {
     });
   }
 }
+
+  // Re-explota la snapshot de insumos de los requerimientos en borrador que
+  // usan la receta (tras editarla): precios, cantidades, proveedor, mínimo
+  // de compra y etapa vigentes, preservando el tilde Comprado. Los demás
+  // estados quedan congelados como histórico. Un fallo por requerimiento no
+  // bloquea al resto ni a la operación que disparó el recálculo.
+  recalcularBorradoresDeReceta(recetaId) {
+    const rid = Number(recetaId) || 0;
+    if (!rid) return { recargados: 0, total: 0 };
+    if (!recetaRepo.findById(rid)) return { recargados: 0, total: 0 };
+    const borradores = this.requerimientoRepo.query()
+      .where('receta_id', rid)
+      .where('estado', ESTADOS_REQUERIMIENTO.BORRADOR)
+      .all();
+    let recargados = 0;
+    for (const req of borradores) {
+      try {
+        const lineas = this.requerimientoLineaRepo.query()
+          .select('producto_id, cantidad')
+          .where('requerimiento_id', req.id)
+          .all();
+        this.requerimientoInsumoRepo.transaction(() => {
+          this.snapshotInsumosForRequerimiento(req.id, req.plantilla_id, lineas, rid);
+        });
+        recargados++;
+      } catch (err) {
+        log.warn('No se pudo recalcular la snapshot del requerimiento en borrador tras editar la receta', {
+          requerimiento_id: req.id,
+          receta_id: rid,
+          error: String(err?.message || err).slice(0, 300),
+        });
+      }
+    }
+    return { recargados, total: borradores.length };
+  }
 
   listRequerimientos() {
   const rows = requerimientoRepo.query('ped')
@@ -581,6 +619,7 @@ export class RequerimientoService {
 export const defaultRequerimientoService = new RequerimientoService();
 
 export const snapshotInsumosForRequerimiento = (...args) => defaultRequerimientoService.snapshotInsumosForRequerimiento(...args);
+export const recalcularBorradoresDeReceta = (...args) => defaultRequerimientoService.recalcularBorradoresDeReceta(...args);
 export const listRequerimientos = (...args) => defaultRequerimientoService.listRequerimientos(...args);
 export const getRequerimientoDetalle = (...args) => defaultRequerimientoService.getRequerimientoDetalle(...args);
 export const createRequerimiento = (...args) => defaultRequerimientoService.createRequerimiento(...args);
