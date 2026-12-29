@@ -1,6 +1,8 @@
 import { esc, exportRowsToCSV } from '../format.js';
 import { ICONS } from '../icons.js';
 import { showConfirmModal } from './modalEngine.js';
+import { toast } from '../api.js';
+import { copiarFilasComoImagen } from './sheetExport.js';
 
 let colMenuAbortCtrl = null;
 
@@ -408,6 +410,7 @@ export function renderDataTable(container, {
   onExportAllRows = null,
   getRowId,
   bulkActions = [],
+  copyActions = null,
   exportFilename = 'seleccion.csv',
   tableKey = '',
   groupBy = null,
@@ -662,6 +665,7 @@ export function renderDataTable(container, {
         </div>
       ` : ''}
       ${selectable ? renderBulkBarHtml(bulkActions) : ''}
+      ${(copyActions?.image || copyActions?.text) ? `<div class="actions ve-sheet-copybar mb-sm">${copyActions?.image ? '<button type="button" class="btn btn-sm btn-secondary" data-ve-copy-image>Copiar imagen</button>' : ''}${copyActions?.text ? '<button type="button" class="btn btn-sm btn-secondary" data-ve-copy-text>Copiar texto</button>' : ''}</div>` : ''}
       <div class="table-wrap" data-tour="data-table">
         <table class="data-table${selectable ? '' : ' no-bulk'}">
           <thead>
@@ -745,6 +749,57 @@ export function renderDataTable(container, {
         groupRowIds,
         preselectedIds,
         onSelectionChange,
+      });
+    }
+
+    if (copyActions?.image || copyActions?.text) {
+      const colsCopy = activeColumns.filter((c) => c.label && c.label.toLowerCase() !== 'acciones');
+      const valorCopy = (r, c) => {
+        if (typeof c.exportValue === 'function') return c.exportValue(r) ?? '';
+        if (c.key && r[c.key] !== undefined && r[c.key] !== null) {
+          const v = r[c.key];
+          if (typeof v === 'boolean') return v ? 1 : 0;
+          if (typeof v === 'object') return JSON.stringify(v);
+          return v;
+        }
+        if (c.render) return stripHtmlText(c.render(r));
+        return '';
+      };
+      const matrizCopy = () => {
+        const selIds = new Set(Array.from(container.querySelectorAll('[data-bulk-row]:checked')).map((cb) => cb.dataset.bulkRow));
+        const selRows = selIds.size ? visibleRows.filter((r, i) => selIds.has(String(idList[i]))) : [];
+        return {
+          headers: colsCopy.map((c) => String(c.label)),
+          aligns: colsCopy.map((c) => (c.align === 'right' ? 'right' : c.align === 'center' ? 'center' : 'left')),
+          colWidths: colsCopy.map((c) => Math.min(300, Math.max(60, Number(colWidths[getColId(c, columns.indexOf(c))]) || Number(c.width) || 150))),
+          rows: (selRows.length ? selRows : visibleRows).map((r) => colsCopy.map((c) => valorCopy(r, c))),
+          seleccionadas: selRows.length,
+        };
+      };
+      container.querySelector('[data-ve-copy-text]')?.addEventListener('click', async () => {
+        const { headers, rows, seleccionadas } = matrizCopy();
+        const encabezado = [copyActions?.title, copyActions?.subtitle].filter(Boolean).join('\n');
+        const tsv = `${encabezado ? `${encabezado}\n\n` : ''}${[headers.join('\t'), ...rows.map((r) => r.map((v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t'))].join('\n')}`;
+        const msgOk = seleccionadas ? `${seleccionadas} línea(s) copiada(s) como texto` : 'Tabla copiada como texto';
+        try {
+          await navigator.clipboard.writeText(tsv);
+          toast(msgOk, 'success');
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = tsv;
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand?.('copy');
+          ta.remove();
+          if (ok) toast(msgOk, 'success');
+          else toast('No se pudo copiar al portapapeles', true);
+        }
+      });
+      container.querySelector('[data-ve-copy-image]')?.addEventListener('click', async () => {
+        const { headers, rows, aligns, colWidths: anchoCols, seleccionadas } = matrizCopy();
+        const filename = String(exportFilename || 'tabla.csv').replace(/\.csv$/i, '') + '.png';
+        const copiado = await copiarFilasComoImagen({ headers, rows, aligns, colWidths: anchoCols, title: copyActions?.title || '', subtitle: copyActions?.subtitle || '', filename });
+        toast(copiado ? (seleccionadas ? `${seleccionadas} línea(s) copiada(s) como imagen` : 'Imagen copiada al portapapeles') : 'Imagen descargada (el portapapeles no aceptó la copia)', copiado ? 'success' : true);
       });
     }
 
