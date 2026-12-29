@@ -148,6 +148,42 @@ test('Snapshot por etapa: mismo insumo en dos etapas genera dos filas ordenadas 
   });
 });
 
+test('Curva: taller por defecto y fecha estimada se propagan al generar requerimientos', async () => {
+  await withIsolatedDb(async () => {
+    const contactoRepoLocal = new BaseRepository({ model: MODELS.contactos });
+    const tallerId = contactoRepoLocal.create({ nombre: 'Taller Curva SA', es_taller: 1 });
+    const clienteId = contactoRepoLocal.create({ nombre: 'Cliente Curva', es_cliente: 1 });
+
+    const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Curva', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
+    const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
+    const modProd = prodSvc.listProductos({ plantilla_id: modPltId })[0];
+
+    const presupuestoId = new BaseRepository({ model: MODELS.presupuestos }).create({
+      titulo: 'Presupuesto curva', fecha: '2026-12-01', estado: 'Confirmado',
+    });
+    new BaseRepository({ model: MODELS.presupuesto_lineas }).create({
+      presupuesto_id: presupuestoId, producto_id: modProd.id, cantidad: 12,
+    });
+
+    const antes = reqSvc.listRequerimientos().length;
+    assert.throws(
+      () => reqSvc.createRequerimientosFromCurva({ presupuesto_id: presupuestoId, taller_id: clienteId }),
+      /taller/i,
+      'un contacto que no es taller se rechaza antes de crear nada',
+    );
+    assert.equal(reqSvc.listRequerimientos().length, antes);
+
+    const created = reqSvc.createRequerimientosFromCurva({
+      presupuesto_id: presupuestoId, taller_id: tallerId, fecha_est: '2027-02-01',
+    });
+    assert.equal(created.length, 1);
+    assert.match(created[0].codigo, /^REQ-\d{4}-\d{6}$/);
+    const det = reqSvc.getRequerimientoDetalle(created[0].id);
+    assert.equal(Number(det.requerimiento.taller_id), Number(tallerId), 'el taller por defecto llega al requerimiento');
+    assert.equal(det.requerimiento.fecha_est, '2027-02-01');
+  });
+});
+
 test('Secuencia REQ: correlativo por empresa sin reuso tras borrar y backfill de filas viejas', async () => {
   await withIsolatedDb(async (_dbName, conn) => {
     const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Secuencia', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });

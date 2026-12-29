@@ -36,6 +36,7 @@ import { domainBus } from '../../../core/eventBus.js';
 import { defaultSelloService } from './selloService.js';
 import { defaultEopService } from '../../eop/services/eopService.js';
 import { createCompra, deleteCompra } from '../../compras/services/compraService.js';
+import { defaultPortalService } from '../../base/services/portalService.js';
 import {
   explodeRecetaLineForOrden,
   planificarDocumentosOrden,
@@ -86,6 +87,24 @@ const operacionStockRepo = new BaseRepository({ table: 'operaciones_stock' });
 const operacionStockLineaRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
 const etapaDesvioRepo = new BaseRepository({ model: MODELS.etapa_desvios });
 export const MOTIVOS_DESVIO = ['costura', 'material', 'talle', 'terminacion', 'otros'];
+
+/** Aviso al taller asignado a una etapa: genera/reutiliza su enlace de portal y emite el evento (tópicos/Slack/webhooks/correo por bindings lo recogen). Nunca rompe la operación de negocio. */
+function emitirAvisoTallerAsignada(orden, etapa, user = null) {
+  if (!orden?.id || !etapa?.id || !etapa.taller_id) return;
+  try {
+    const enlace = defaultPortalService.crearEnlaceTallerEtapaSincrono(etapa.id, etapa.taller_id, user);
+    domainBus.emit('orden.etapa_taller_asignada', {
+      orden,
+      etapa,
+      taller_id: Number(etapa.taller_id),
+      taller_nombre: contactoRepo.findById(Number(etapa.taller_id))?.nombre || '',
+      enlace_taller: enlace?.url || '',
+      user,
+    });
+  } catch (err) {
+    console.warn('[produccion] No se pudo avisar la asignación de taller:', err?.message || err);
+  }
+}
 const casoRepoScorecard = new BaseRepository({ model: MODELS.casos });
 
 function addDaysISO(isoDate, days) {
@@ -1056,6 +1075,16 @@ export class ProduccionService {
       }
     }
   } catch { /* el aviso de cupo nunca rompe la creación */ }
+  // Aviso a cada taller con trabajo nuevo en la orden (uno por taller, post-commit).
+  try {
+    const ordenCreada = ordenRepo.findById(ordenIdCreada);
+    const vistosTaller = new Set();
+    for (const e of this.ordenEtapaRepo.query().where('orden_id', ordenIdCreada).orderBy('orden_num', 'ASC').all()) {
+      if (!e.taller_id || vistosTaller.has(Number(e.taller_id))) continue;
+      vistosTaller.add(Number(e.taller_id));
+      emitirAvisoTallerAsignada(ordenCreada || { id: ordenIdCreada, codigo }, e, user);
+    }
+  } catch { /* el aviso al taller nunca rompe la creación */ }
   return ordenIdCreada;
 }
 
@@ -1357,6 +1386,9 @@ export class ProduccionService {
 
   if (result) {
     const etapaActualizada = this.ordenEtapaRepo.findById(etapaRowId);
+    if (etapaActualizada?.taller_id && Number(etapaActualizada.taller_id) !== Number(etapa.taller_id || 0)) {
+      emitirAvisoTallerAsignada(orden, etapaActualizada, user);
+    }
     if (emitEtapaTerminada) {
       domainBus.emit('orden.etapa_terminada', { orden, etapa: etapaActualizada, user });
     }

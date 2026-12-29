@@ -3,7 +3,8 @@ import { exportRowsToCSV, esc, fmtMoney, fmtNum } from '../../../lib/format.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { mountDetailView } from '../../../lib/engine/detailEngine.js';
-import { renderDataTable } from '../../../lib/engine/index.js';
+import { renderDataTable, createModal } from '../../../lib/engine/index.js';
+import { navigate } from '../../../router.js';
 
 export async function renderPresupuestoDetalleView(container, params) {
   const p = await api(`/api/presupuestos/${params.id}`);
@@ -28,6 +29,55 @@ export async function renderPresupuestoDetalleView(container, params) {
         onClick: async () => {
           try {
             await openPdfFromGetEndpoint(`/api/print/presupuesto/${p.id}/pdf`);
+          } catch (err) {
+            toast(err.message, true);
+          }
+        },
+      },
+      {
+        label: 'Generar requerimientos',
+        primary: true,
+        onClick: async () => {
+          try {
+            const talleres = await api('/api/contactos?es_taller=1').catch(() => []);
+            const fechaDef = p.fecha || new Date().toISOString().slice(0, 10);
+            const fechaEstDef = (() => { const d = new Date(`${fechaDef}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 40); return d.toISOString().slice(0, 10); })();
+            createModal({
+              title: 'Generar requerimientos desde la curva',
+              size: 'md',
+              bodyHtml: `
+                <div class="muted text-sm mb-sm">Se crea un requerimiento en borrador por cada modelo con cantidades en la curva, con su lista de insumos de la receta.</div>
+                <div class="form-grid">
+                  <label><span>Fecha del requerimiento *</span><input type="date" id="genreq-fecha" value="${esc(fechaDef)}" /></label>
+                  <label><span>Fecha estimada de entrega</span><input type="date" id="genreq-fecha-est" value="${esc(fechaEstDef)}" /></label>
+                  <label><span>Taller por defecto</span><select id="genreq-taller"><option value="">Sin taller por defecto</option>${(talleres || []).map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select></label>
+                </div>
+              `,
+              footerHtml: `
+                <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+                <button type="button" class="btn btn-primary" data-ve-ok>Generar requerimientos</button>
+              `,
+              onMount: (el, cleanup) => {
+                el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+                el.querySelector('[data-ve-ok]')?.addEventListener('click', async () => {
+                  const fecha = el.querySelector('#genreq-fecha')?.value || fechaDef;
+                  const fechaEst = el.querySelector('#genreq-fecha-est')?.value || '';
+                  const tallerId = el.querySelector('#genreq-taller')?.value || '';
+                  try {
+                    const res = await api(`/api/presupuestos/${p.id}/to-requerimientos`, {
+                      method: 'POST',
+                      body: { fecha, ...(fechaEst ? { fecha_est: fechaEst } : {}), ...(tallerId ? { taller_id: Number(tallerId) } : {}) },
+                    });
+                    const creados = res?.created || [];
+                    cleanup();
+                    toast(`${creados.length} requerimiento(s) creado(s): ${creados.map((c) => c.codigo).join(', ')}`);
+                    navigate('/requerimientos');
+                  } catch (err) {
+                    toast(err.message, true);
+                  }
+                });
+              },
+            });
           } catch (err) {
             toast(err.message, true);
           }

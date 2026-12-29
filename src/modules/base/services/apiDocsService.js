@@ -20,6 +20,7 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'nomina.anulada', modulo: 'RRHH', descripcion: 'Se dispara al anular una liquidación de sueldos.' },
   { id: 'contrato.facturar', modulo: 'Proyectos', descripcion: 'Se dispara al facturar un contrato recurrente o por hito.' },
   { id: 'proyecto.facturar_horas', modulo: 'Proyectos', descripcion: 'Se dispara al facturar partes de horas de un proyecto.' },
+  { id: 'orden.etapa_taller_asignada', modulo: 'Producción', descripcion: 'Una etapa recibió taller asignado (al crear la orden o al reasignar); el payload trae el enlace al portal del taller de la primera etapa asignada.' },
   { id: 'orden.etapa_terminada', modulo: 'Producción', descripcion: 'Un taller avisa que terminó su etapa; queda pendiente de recepción.' },
   { id: 'orden.etapa_completada', modulo: 'Producción', descripcion: 'Una etapa de producción fue completada/recepcionada.' },
   { id: 'orden.completada', modulo: 'Producción', descripcion: 'Todas las etapas de una orden de producción están completadas.' },

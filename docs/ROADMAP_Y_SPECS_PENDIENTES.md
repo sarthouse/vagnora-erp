@@ -14,26 +14,25 @@
 | 3 | Observabilidad con SLO y presupuesto de rendimiento por pantalla | S/M | `queryStats`, worker-status y salud ya existen; falta tablero/alertas |
 | 4 | Optimización de carga: blobs en MeLi/MP, lazy por pestaña, paginación Woo, `import()` por ruta | S/M | Medición HAR ya hecha; el resto es cableado |
 | 5 | Gastos de vehículos y empleados (dimensión en el gasto, bitácora con costo/km, rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y centro de costo |
-| 6 | Circuito requerimiento→orden: aviso al taller y propagación desde presupuesto | M | Reparto en órdenes, parciales y recepción parcial de etapa ya hechos |
-| 7 | IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | Bot v2 con herramientas e IA en el hilo hechos; quedan CRM/Meli, compras por foto y catálogo |
-| 8 | Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
-| 9 | Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | EFE + cambios en el patrimonio hechos; RECPAM/diferido/provisiones requieren contador por cliente |
-| 10 | Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
-| 11 | Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
-| 12 | Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
-| 13 | Confianza verificable: fases restantes (cupo progresivo; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas; el módulo fiduciario sigue apagado por defecto |
-| 14 | Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
-| 15 | Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
-| 16 | WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, inversión publicitaria) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
-| 17 | Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
-| 18 | Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
-| 19 | Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
-| 20 | Árboles jerárquicos: reparentado drag & drop y escala | M | Base del motor hecha (persistencia, teclado, match); drag & drop con validaciones es lo caro |
-| 21 | Cobranza sistemática: diferidos (canal WhatsApp y escalamiento intra-escalón) | S/M | Núcleo escalonado SMS/email ya hecho; quedan los dos diferidos |
-| 22 | Archivos: retención y purga de adjuntos | M | Búsqueda por contenido, organización y links ya hechos; falta la política de retención |
-| 23 | Conversaciones, llamadas y UI (respuestas compartidas, hilos, reunión desde calendario) | S/M | Borradores, salud TURN e IA en el hilo ya hechos |
-| 24 | Lotes chicos de producción: centro explícito por etapa y compra consolidada entre lotes | S/M | Reparto por modal, lote por tarea y formato año ya hechos |
-| 25 | BI: resto menor (CQRS-lite y fuentes `ordenes_produccion`/eventos) | S/M | Núcleo BI ya cerrado; quedan las proyecciones y las fuentes nuevas |
+| 6 | IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | Bot v2 con herramientas e IA en el hilo hechos; quedan CRM/Meli, compras por foto y catálogo |
+| 7 | Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
+| 8 | Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | EFE + cambios en el patrimonio hechos; RECPAM/diferido/provisiones requieren contador por cliente |
+| 9 | Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
+| 10 | Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
+| 11 | Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
+| 12 | Confianza verificable: fases restantes (cupo progresivo; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas; el módulo fiduciario sigue apagado por defecto |
+| 13 | Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
+| 14 | Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
+| 15 | WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, inversión publicitaria) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
+| 16 | Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
+| 17 | Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
+| 18 | Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
+| 19 | Árboles jerárquicos: reparentado drag & drop y escala | M | Base del motor hecha (persistencia, teclado, match); drag & drop con validaciones es lo caro |
+| 20 | Cobranza sistemática: diferidos (canal WhatsApp y escalamiento intra-escalón) | S/M | Núcleo escalonado SMS/email ya hecho; quedan los dos diferidos |
+| 21 | Archivos: retención y purga de adjuntos | M | Búsqueda por contenido, organización y links ya hechos; falta la política de retención |
+| 22 | Conversaciones, llamadas y UI (respuestas compartidas, hilos, reunión desde calendario) | S/M | Borradores, salud TURN e IA en el hilo ya hechos |
+| 23 | Lotes chicos de producción: centro explícito por etapa y compra consolidada entre lotes | S/M | Reparto por modal, lote por tarea y formato año ya hechos |
+| 24 | BI: resto menor (CQRS-lite y fuentes `ordenes_produccion`/eventos) | S/M | Núcleo BI ya cerrado; quedan las proyecciones y las fuentes nuevas |
 | — | Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra |
@@ -278,19 +277,7 @@ En campañas, el CRM ya captura el extremo final (`utm_*` + `ctwa_clid` por opor
 - La solapa de campañas muestra por campaña y día el gasto de la plataforma junto a leads, ganados y monto del CRM, con CPL y ROAS que cuadran contra ambas fuentes.
 - Sin credenciales (o vencidas), la pantalla degrada con el error legible y la última foto sincronizada, nunca con ceros silenciosos.
 
-## 12. Circuito requerimiento → orden → etapas: arreglos restantes — [PENDIENTE M]
-
-**Ya está (verificado):** recepción parcial de etapa con desvíos; la orden explota insumos desde la receta vigente al lanzarla; el lanzamiento desde el requerimiento tiene modal de reparto en órdenes chicas con lote por tarea (ver Lotes chicos); al terminar/completar una etapa se crean tareas internas. Queda planificado:
-
-- **Aviso al taller al asignar o reasignar**: generar el enlace de portal de la etapa automáticamente y notificar (correo/tópico) cuando una etapa recibe taller por primera vez o cambia, en línea con las comunicaciones fehacientes de la confianza verificable.
-- **Flujo presupuesto → curva → requerimientos**: la generación desde la curva no propaga taller por defecto ni fecha estimada por grupo; alinearlo con el alta manual de requerimiento.
-
-### Criterio de aceptación
-
-- Asignar un taller a una etapa sin taller deja el enlace de portal del taller disponible sin pasos manuales extra.
-- Un requerimiento generado desde la curva conserva taller y fecha estimada por grupo, igual que uno cargado a mano.
-
-## 13. Ubicaciones por empresa: segmentar el catálogo de depósitos — [PENDIENTE M · condicional]
+## 12. Ubicaciones por empresa: segmentar el catálogo de depósitos — [PENDIENTE M · condicional]
 
 **Estado actual:** `ubicaciones` es catálogo compartido (`sharedByEmpresa`, `empresa_id` nullable, `UNIQUE(empresa_id, codigo)`), igual que productos y plan de cuentas. El stock ya queda segregado por empresa en `stock_quants` y `movimientos_stock` (cada empresa consume y exhibe solo sus quants), y los fallbacks por código (`DEP-CENTRAL`, `PROD-TERM`) resuelven sobre ese catálogo único. El `ubicacion_id` del punto de venta se guarda pero ningún flujo lo consume hoy (Ventas usa la ubicación de la venta y el POS la de la sesión de caja).
 
@@ -306,7 +293,7 @@ En campañas, el CRM ya captura el extremo final (`utm_*` + `ctwa_clid` por opor
 - El stock histórico conserva su empresa (vive en los quants) y no requiere migración de movimientos.
 - Una empresa nueva nace con su árbol de ubicaciones sembrado, sin pasos manuales.
 
-## 14. Expansión de IA sobre el motor multi-proveedor — [EN CURSO]
+## 13. Expansión de IA sobre el motor multi-proveedor — [EN CURSO]
 
 Con `IaService` (Gemini, OpenAI y Claude cifrado por empresa, rate-limit y feature flag) ya operativo como V1 en Conversaciones, los siguientes frentes reutilizan esa misma base manteniendo siempre la regla de **asistente de consulta o borrador** (nunca confirma asientos, CAE ni movimientos de stock de forma autónoma):
 
@@ -323,7 +310,7 @@ Con `IaService` (Gemini, OpenAI y Claude cifrado por empresa, rate-limit y featu
 - Ningún flujo de IA ejecuta escrituras fiscales, contables o de stock sin confirmación explícita del usuario; toda sugerencia nace como borrador o texto editable.
 - Cada frente respeta el aislamiento por empresa, el feature flag de su módulo y el rate-limit por usuario, degradando con mensaje claro cuando la IA está apagada o sin clave.
 
-## 15. Optimización de carga, listados e integraciones — [PENDIENTE M]
+## 14. Optimización de carga, listados e integraciones — [PENDIENTE M]
 
 Ya se recortaron `raw_json`, `meta_data_json` y `snapshot_json` de los listados que no los consumen en pantalla (`listWooPedidos`, `listWooProductos`, `listWooClientes`, `listWooCupones`, `listMeliPublicaciones`, `listarMovimientos`, `listVentas`, `listCompras`, `listOrdenesCompra`, `listOrdenes`) y se pasó el vínculo inline de productos WooCommerce a actualización en el lugar sin recargar la vista. Quedan pendientes las siguientes mejoras detectadas en el HAR de `/woo` y en la auditoría de módulos:
 
@@ -339,7 +326,7 @@ Ya se recortaron `raw_json`, `meta_data_json` y `snapshot_json` de los listados 
 - Abrir `/woo`, `/mercadolibre` o `/mercadopago` solicita únicamente los datos de la pestaña activa y no descarga vistas de otros módulos.
 - Tras un deploy con caché CDN activa, el navegador carga automáticamente el árbol JS/CSS nuevo sin requerir *Disable cache* ni `Ctrl + Shift + R`.
 
-## 16. Observabilidad con SLO y presupuesto de rendimiento por pantalla — [PENDIENTE S/M]
+## 15. Observabilidad con SLO y presupuesto de rendimiento por pantalla — [PENDIENTE S/M]
 
 Criterio en `DEVELOPMENT_RULES.md`. Ya existen salud/umbrales de backups (`backupRestoreService`), estado del worker compartido (`GET /api/sistema/worker-status`) y la instrumentación de consultas (`queryStats` + `DB_SLOW_QUERY_MS`). **Avance (primera tranche):** atraso por cola en `getStatus` (`atrasoSeg`/`atrasoMaxSeg`), `consultas_db` (con ventana de lentas en la última hora) en `worker-status` y en la UI «Cola y salud», umbrales `alerta_cola_atraso_seg`/`alerta_consultas_lentas_hora` en el estado operativo y evento `sistema.alerta` deduplicado por código para avisar por Slack/webhooks. Segunda tranche: **presupuesto por ruta** — el router declarativo etiqueta cada ejecución con `METODO patron` (ALS en `queryStats`), `worker-status` y la UI exponen el top de rutas por consultas/lentas, y hay gate CI del listado de ventas paginado (≤30 consultas, `tests/perfBudget.test.js`). Falta generalizar:
 
@@ -352,7 +339,7 @@ Criterio en `DEVELOPMENT_RULES.md`. Ya existen salud/umbrales de backups (`backu
 - Un atraso de cola o una consulta lenta sostenida se ven en el tablero y generan el aviso configurado.
 - Abrir una pantalla caliente no supera su presupuesto declarado sin que la revisión lo note (medición antes/después en el PR).
 
-## 17. Privacidad y retención de datos personales (Ley 25.326) — [PENDIENTE M]
+## 16. Privacidad y retención de datos personales (Ley 25.326) — [PENDIENTE M]
 
 Los logs ya purgan por antigüedad; el resto de los datos personales hoy no tiene ciclo de vida declarado.
 
@@ -365,7 +352,7 @@ Los logs ya purgan por antigüedad; el resto de los datos personales hoy no tien
 - Cada tipo de dato personal tiene plazo declarado y una corrida de purga demostrable en test.
 - Exportar/borrar un contacto o empleado produce un paquete descargable y deja solo los datos que la norma obliga a conservar, con el borrado auditado.
 
-## 18. GMAO: mantenimiento de máquinas — [PENDIENTE M]
+## 17. GMAO: mantenimiento de máquinas — [PENDIENTE M]
 
 Encaja directo con los centros de trabajo y las etapas MES que ya existen (una máquina es un centro de trabajo que también se mantiene).
 
@@ -379,7 +366,7 @@ Encaja directo con los centros de trabajo y las etapas MES que ya existen (una m
 - Una tarea preventiva vencida aparece en el calendario antes de vencer; al cerrarla, el repuesto usado salió de stock y el costo quedó en la ficha de la máquina.
 - Una parada no programada reduce la capacidad disponible del centro en el cronograma sin edición manual.
 
-## 19. BI: resto menor (CQRS-lite y fuentes nuevas) — [PENDIENTE S/M]
+## 18. BI: resto menor (CQRS-lite y fuentes nuevas) — [PENDIENTE S/M]
 
 El núcleo de BI ya está cerrado y registrado en COMPLETADOS (constructor de reportes a medida, tableros, envíos programados, fuente stock, pivote, exportación PDF y comandos del bot). Queda el resto menor:
 
@@ -392,7 +379,7 @@ El núcleo de BI ya está cerrado y registrado en COMPLETADOS (constructor de re
 - Un agregado pesado se sirve desde la proyección sin recalcular sobre el modelo transaccional en cada consulta.
 - Un reporte a medida puede usar órdenes de producción o eventos como fuente, con las mismas allowlists de campos del resto del catálogo.
 
-## 20. Calidad formal: no conformidades, cuarentena y CAPA — [PENDIENTE M]
+## 19. Calidad formal: no conformidades, cuarentena y CAPA — [PENDIENTE M]
 
 El QC por etapa actual valida al recepcionar; falta el circuito de calidad formal que audita una planta. **Base verificada (2026-12-26):** la recepción de etapa ya registra cantidades aceptada/rechazada/merma (incluida la parcial) y desvíos con motivo — es el insumo crudo del puntaje — pero no hay NC, cuarentena, CAPA ni scorecard de proveedor/taller como tales (hay que calcularlo desde rechazos, demoras y retrabajos registrados).
 
@@ -406,7 +393,7 @@ El QC por etapa actual valida al recepcionar; falta el circuito de calidad forma
 - Un lote en cuarentena no se puede entregar ni consumir en producción hasta cerrar su disposición.
 - Toda NC severa genera su CAPA con vencimiento visible en el calendario; el proveedor/taller acumula el puntaje desde las recepciones reales.
 
-## 21. Sincronización multi-sede entre bases — [PENDIENTE XL · condicional]
+## 20. Sincronización multi-sede entre bases — [PENDIENTE XL · condicional]
 
 Hoy cada sede es una isla (una base por servidor local). Este ítem habilita cadenas donde las sedes deben verse entre sí.
 
@@ -423,7 +410,7 @@ Hoy cada sede es una isla (una base por servidor local). Este ítem habilita cad
 
 Dos o más sucursales que deban compartir stock/precios en tiempo casi real. Sin ese disparador, el costo arquitectónico no se justifica: el resto del roadmap (incluida la co-ubicación) asume una base por cliente.
 
-## 22. Estados contables completos y valuaciones normativas (habilitable por empresa) — [EN CURSO]
+## 21. Estados contables completos y valuaciones normativas (habilitable por empresa) — [EN CURSO]
 
 Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME alcanza con el primer grupo; NIIF plenas solo para perfiles que lo exijan). La adopción concreta la valida un contador matriculado por cliente —esto es desarrollo de software, no asesoría contable—.
 
@@ -446,7 +433,7 @@ Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME a
 - Con el ítem apagado, el cierre mensual/de ejercicio se comporta exactamente como hoy.
 - Cada estado/valuación habilitado cuadra contra el mayor (flujo de efectivo reconcilia caja y bancos; el revalúo ME deja la diferencia de cambio asentada y reversible al tipo siguiente).
 
-## 23. Seguridad operativa avanzada (base siempre activa, drills por plan) — [EN CURSO]
+## 22. Seguridad operativa avanzada (base siempre activa, drills por plan) — [EN CURSO]
 
 La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio para admins, ACL por permiso, backups con ensayo de restore verificable, auditorías propias en CI). Falta la capa operativa:
 
@@ -462,7 +449,7 @@ La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio
 - Un drill vencido o fallido aparece como alerta en el estado operativo y en Slack (`sistema.alerta`).
 - Alterar una fila histórica de auditoría rompe la cadena y se detecta al verificar/exportar.
 
-## 24. Tests sobre la capa ORM: fuera el SQL crudo de las suites — [EN CURSO]
+## 23. Tests sobre la capa ORM: fuera el SQL crudo de las suites — [EN CURSO]
 
 Criterio en `DEVELOPMENT_RULES.md`. Inventario medido (2026-12-26): **15 archivos** de `tests/` usan `prepare`/`exec` contra la conexión. Clasificación y plan por fases:
 
@@ -476,7 +463,7 @@ Criterio en `DEVELOPMENT_RULES.md`. Inventario medido (2026-12-26): **15 archivo
 - Ningún test nuevo abre la conexión para consultar datos de negocio: lee/escribe por servicios, repos o `QueryBuilder`.
 - La Fase C deja el gate en verde con la lista de excepciones cerrada y justificada en el script.
 
-## 25. Libro legible, aserciones de balance y recurrentes declarativos — [EN CURSO]
+## 24. Libro legible, aserciones de balance y recurrentes declarativos — [EN CURSO]
 
 Cuatro ideas de la contabilidad en texto plano, traducidas a este ERP (sin copiar su modelo de archivo único ni su interfaz):
 
@@ -503,7 +490,7 @@ Cuatro ideas de la contabilidad en texto plano, traducidas a este ERP (sin copia
 - **Publicación unificada de catálogo** ✅ (base): `publicarProductoEnCanales` (stock + precio a todos los canales habilitados y mapeados, lazy por canal) con endpoint `POST /api/productos/publicar-canales`, debounce para edición masiva y publicación automática al cambiar un precio (`producto.actualizado`). El stock ya se empujaba por evento; ahora el precio tiene el mismo circuito único.
 - **Multi-moneda** ✅ (base, cruza con Fase 2b): `previewRevaluoMe`/`ejecutarRevaluoMe` en `contabilidadAvanzadaService` (`GET /api/tesoreria/revaluo-me/preview`, `POST /api/tesoreria/revaluo-me`) revalúan los saldos en moneda origen a la cotización de cierre de la misma serie `cotizaciones_moneda` (homóloga a `indices_economia`; sin cotización vigente no hay fallback a 1, igual que el hito indexado), posteando la diferencia a 4.2.01/5.2.08 con asiento reversible e idempotente por fecha+moneda. El RECPAM integral sigue en.
 
-## 26. Árboles jerárquicos: reparentado y escala — [PENDIENTE M]
+## 25. Árboles jerárquicos: reparentado y escala — [PENDIENTE M]
 
 El motor `renderHierarchyTree` (`public/lib/engine/viewsEngine.js`) ya cubre la base en todos sus usos (plan de cuentas, categorías, ubicaciones): búsqueda con expansión hasta el match y ancestros, persistencia del expandido/colapsado por usuario (`localStorage`, `persistKey`), expandir/colapsar todo con contador de nodos visibles, match resaltado con scroll al primero, teclado con `role=tree`/roving tabindex (↑/↓/→/←/Enter) y foco visible, badge de hijos, alta de hijo inline vía `onAddChild` (conectada en el plan de cuentas con el padre preseleccionado) y saldo consolidado de grupo visible en el plan (desde el balance). Lo que falta, por orden de costo/riesgo:
 
@@ -517,7 +504,7 @@ El motor `renderHierarchyTree` (`public/lib/engine/viewsEngine.js`) ya cubre la 
 - El teclado sigue siendo una vía completa de operación del árbol (sin drag obligatorio).
 - El roll-up visible se calcula en el caller desde datos ya cargados (sin N+1 ni endpoints nuevos por nodo).
 
-## 27. Cobranza sistemática: diferidos — [PENDIENTE S/M]
+## 26. Cobranza sistemática: diferidos — [PENDIENTE S/M]
 
 El núcleo ya está cerrado y registrado en COMPLETADOS (recordatorios escalonados por mora máxima por SMS opt-in y/o email, con deduplicación por escalón, pausa por promesa vigente, registro de gestiones y corrida diaria/manual). Queda para después:
 
@@ -529,7 +516,7 @@ El núcleo ya está cerrado y registrado en COMPLETADOS (recordatorios escalonad
 - Un cliente en el mismo escalón recibe como máximo la cadencia configurada, sin duplicados por corrida del worker.
 - Apagar WhatsApp detiene ese canal sin tocar el resto de la cobranza.
 
-## 28. Archivos: retención y purga — [PENDIENTE M]
+## 27. Archivos: retención y purga — [PENDIENTE M]
 
 El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por contenido sin OCR, carpetas/etiquetas/favoritos y links compartidos con vencimiento). Queda solo la retención:
 
@@ -540,7 +527,7 @@ El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por
 - Cada tipo de archivo tiene plazo declarado y una corrida de purga demostrable en test.
 - Lo purgado queda contado en el log; ningún archivo dentro de plazo se borra.
 
-## 29. Conversaciones, llamadas y UI general — [EN CURSO]
+## 28. Conversaciones, llamadas y UI general — [EN CURSO]
 
 **Ya existe (verificado, no re-hacer):** compartir pantalla en llamadas (`getDisplayMedia` + tile), barra de fijados visible por canal/DM, tema oscuro con toggle persistido (tokens `[data-theme="dark"]`), toasts con `aria-live`, preferencias de columnas/sort por tabla (`tableKey`), respuestas rápidas como plantillas personales en `localStorage`, y el patrón de árboles con teclado/ARIA de reutilizable.
 
@@ -561,7 +548,7 @@ El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por
 - Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
 - Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.
 
-## 30. Lotes chicos de producción: máximo de unidades por requerimiento — [EN CURSO]
+## 29. Lotes chicos de producción: máximo de unidades por requerimiento — [EN CURSO]
 
 **Estado actual:** no hay partición automática. `createRequerimientosFromCurva` agrupa toda la curva de cada plantilla en un único requerimiento, y partir un lote grande en trozos (ej. 100 pares en 4 de 25) exige crear N requerimientos a mano, confirmar y lanzar cada uno por separado (la guardia vigente admite una sola orden activa por requerimiento). Cada lote tiene snapshot, orden, etapas, remitos y OCs propios, con tres efectos verificados: (a) el mínimo de compra, la presentación y el escalón de tarifa se aplican **por lote** —sobrestock por mínimos y más documentos de compra—; (b) el stock de DEP-CENTRAL se asigna por orden de lanzamiento, no proporcional entre lotes; (c) el cupo del taller cuenta etapas en curso por lote, no pares.
 

@@ -13,6 +13,7 @@ import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as opSvc from '../src/modules/mrp/services/produccionService.js';
 import * as pedSvc from '../src/modules/mrp/services/requerimientoService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
+import { domainBus } from '../src/core/eventBus.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const compraRepo = new BaseRepository({ model: MODELS.compras });
@@ -477,6 +478,49 @@ test('OC: cambiar proveedor real por otro recalcula precios de línea con la tar
     const det = ocSvc.getOrdenCompraById(ocId);
     assert.equal(Number(det.orden.proveedor_id), Number(provBId));
     assert.equal(Number(det.lineas[0].precio_unitario), 200, 'precio recalculado con la tarifa del proveedor nuevo');
+  });
+});
+
+test('Aviso al taller: crear con etapa de taller emite evento con enlace y reasignar emite el del nuevo taller', () => {
+  withIsolatedDb(() => {
+    const eventos = [];
+    domainBus.on('orden.etapa_taller_asignada', (p) => eventos.push(p), { id: 'test-taller-asignada' });
+
+    const taller1Id = contactoSvc.createContacto({ nombre: 'Taller Uno SA', cuit: '30-76666667-8', es_taller: 1, email: 'uno@ejemplo.com' });
+    const taller2Id = contactoSvc.createContacto({ nombre: 'Taller Dos SA', cuit: '30-74444444-2', es_taller: 1, email: 'dos@ejemplo.com' });
+    const insPltId = prodSvc.createPlantilla({
+      nombre: 'Cuero Aviso', codigo: 'CUERO-AV', proveedor_id: null, se_fabrica: false, se_compra: true, se_vende: false, costo: 100, udm: 'unidades',
+    });
+    const insProd = productoRepo.query().where('plantilla_id', insPltId).get();
+    const ptPltId = prodSvc.createPlantilla({
+      nombre: 'Bota Aviso', codigo: 'BOTA-AV', se_fabrica: true, se_compra: false, se_vende: true, precio: 15000, udm: 'pares',
+    });
+    const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
+    const recId = recetaSvc.createReceta({ plantilla_id: ptPltId, nombre: 'Receta Aviso', activa: true });
+    const etapaId = recetaSvc.addRecetaEtapa(recId, { nombre: 'Aparado', orden: 1, dias_estimados: 2, costo_unidad: 50, taller_id: taller1Id });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insProd.id, coeficiente: 1, udm_receta: 'unidades', receta_etapa_id: etapaId });
+
+    const ordenId = opSvc.createOrden({
+      plantilla_id: ptPltId, receta_id: recId, fecha_inicio: '2026-11-22',
+      lineas: [{ producto_id: ptProd.id, cantidad: 3 }],
+    });
+    assert.ok(ordenId);
+    assert.equal(eventos.length, 1, 'un evento por taller al crear');
+    assert.equal(Number(eventos[0].taller_id), Number(taller1Id));
+    assert.match(eventos[0].enlace_taller, /^\/portal\/[0-9a-f]{48}$/);
+    const token1 = eventos[0].enlace_taller.split('/').pop();
+    const enlaceRow = new BaseRepository({ model: MODELS.portal_enlaces }).query().where('token', token1).get();
+    assert.ok(enlaceRow, 'el enlace quedó persistido');
+    assert.equal(Number(enlaceRow.entidad_id), Number(eventos[0].etapa.id));
+    assert.equal(Number(enlaceRow.contacto_id), Number(taller1Id));
+
+    // Sin cambio de taller no hay aviso nuevo; al reasignar, sí (y con enlace del nuevo taller).
+    opSvc.updateOrdenEtapa(eventos[0].etapa.id, { taller_id: taller1Id });
+    assert.equal(eventos.length, 1);
+    opSvc.updateOrdenEtapa(eventos[0].etapa.id, { taller_id: taller2Id });
+    assert.equal(eventos.length, 2, 'reasignar avisa al taller nuevo');
+    assert.equal(Number(eventos[1].taller_id), Number(taller2Id));
+    assert.notEqual(eventos[1].enlace_taller, eventos[0].enlace_taller);
   });
 });
 

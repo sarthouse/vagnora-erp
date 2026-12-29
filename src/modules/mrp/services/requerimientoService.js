@@ -375,9 +375,10 @@ export class RequerimientoService {
   });
 }
 
-  createRequerimientosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones } = {}) {
+  createRequerimientosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones, taller_id = null } = {}) {
   const f = fecha || new Date().toISOString().slice(0, 10);
   const fEst = fecha_est || addDaysISO(f, 40);
+  const tallerIdValido = (taller_id !== undefined && taller_id !== null && taller_id !== '') ? _tallerIdValido(taller_id) : null;
   const curvaRows = listProductosFabricablesConCurva(presupuesto_id).filter(r => r.cantidad > 0);
   if (curvaRows.length === 0) {
     throw new Error('La curva está vacía. Ingresá cantidades antes de generar requerimientos.');
@@ -399,11 +400,12 @@ export class RequerimientoService {
         fecha_est: fEst,
         estado: ESTADOS_REQUERIMIENTO.BORRADOR,
         plantilla_id: grp.plantilla_id,
+        ...(tallerIdValido ? { taller_id: tallerIdValido } : {}),
         lineas: grp.lineas,
         observaciones: observaciones || 'Generado desde Curva',
       });
       const cant = grp.lineas.reduce((s, l) => s + l.cantidad, 0);
-      created.push({ id: res.id, requerimiento: res.requerimiento, plantilla_nombre: grp.plantilla_nombre, cantidad: cant });
+      created.push({ id: res.id, requerimiento: res.requerimiento, codigo: res.codigo, plantilla_nombre: grp.plantilla_nombre, cantidad: cant });
     }
     return created;
   });

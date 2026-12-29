@@ -294,6 +294,46 @@ export class PortalService {
     return { enlace: tk, adjunto: adj };
   }
 
+  /**
+   * Versión síncrona para avisos automáticos (asignación de taller a etapa):
+   * reutiliza el token vigente de ese taller para la etapa o crea uno nuevo.
+   */
+  crearEnlaceTallerEtapaSincrono(etapaId, contactoId, user = null) {
+    const etapaIdNum = Number(etapaId);
+    if (!etapaIdNum) return null;
+    const contactoIdNum = Number(contactoId) || null;
+    const ahoraIso = new Date().toISOString();
+    const vigente = this.portalRepo.query()
+      .where('entidad_tipo', 'taller_etapa')
+      .where('entidad_id', etapaIdNum)
+      .all()
+      .find((tk) => !tk.revocado_at && (!tk.expira_at || tk.expira_at > ahoraIso) && Number(tk.contacto_id || 0) === Number(contactoIdNum || 0));
+    if (vigente) {
+      return { id: vigente.id, token: vigente.token, url: `/portal/${vigente.token}`, expira_at: vigente.expira_at };
+    }
+    const token = crypto.randomBytes(24).toString('hex');
+    const expiraAt = new Date(Date.now() + 30 * 86400000).toISOString();
+    const id = this.portalRepo.create({
+      token,
+      entidad_tipo: 'taller_etapa',
+      entidad_id: etapaIdNum,
+      contacto_id: contactoIdNum,
+      empresa_id: Number(getActiveEmpresaId() || 1) || 1,
+      expira_at: expiraAt,
+      revocado_at: '',
+      ultimo_acceso_at: '',
+      accesos_count: 0,
+      decision: '',
+      decision_nombre: '',
+      decision_dni: '',
+      decision_email: '',
+      decision_hash: '',
+      decision_at: '',
+      decision_ip: '',
+    }, user);
+    return { id, token, url: `/portal/${token}`, expira_at: expiraAt };
+  }
+
   async crearEnlace(b = {}, user = null) {
     const tipo = String(b.entidad_tipo || '').trim();
     if (!this.defEntidad(tipo)) throw badRequest('Tipo de documento no habilitado para el portal.');
@@ -1400,6 +1440,7 @@ export class PortalService {
 
 export const defaultPortalService = new PortalService();
 export const crearEnlacePortal = (...args) => defaultPortalService.crearEnlace(...args);
+export const crearEnlaceTallerEtapaSincrono = (...args) => defaultPortalService.crearEnlaceTallerEtapaSincrono(...args);
 export const getPortalPublico = (...args) => defaultPortalService.getPublico(...args);
 export const decidirPortal = (...args) => defaultPortalService.decidir(...args);
 export const avisarTallerPortal = (...args) => defaultPortalService.avisarTaller(...args);
