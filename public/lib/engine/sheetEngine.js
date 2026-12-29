@@ -1,7 +1,7 @@
 import { esc, exportRowsToCSV } from '../format.js';
 import { ICONS } from '../icons.js';
 import { mountMultiSelect, mountCombobox } from '../autocomplete.js';
-import { mountColumnResizers } from './tableEngine.js';
+import { mountColumnResizers, bindHeaderColumnPicker, renderColPickerMenuHtml, renderColPickerThHtml } from './tableEngine.js';
 import { showPromptModal, showConfirmModal } from './modalEngine.js';
 import { exportSheetRangeToPng, exportSheetRangeToPdf, copiarFilasComoImagen } from './sheetExport.js';
 import { toast } from '../api.js';
@@ -39,6 +39,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
     resizable = true,
     tableKey = '',
     selectable = false,
+    columnVisibility = false,
     copyActions = null,
     bulkActions = [],
     exportFilename = 'seleccion.csv',
@@ -73,6 +74,22 @@ export function renderSpreadsheetTable(container, opts = {}) {
   }
   // Steppers: columna sintética de acciones (−/+) separada tras cada numérica.
   columns = expandirColumnasStepper(columns);
+  // Visibilidad de columnas (opt-in, mismo modelo que tableEngine): las ocultas
+  // en prefs no se renderizan ni entran en copias/exportaciones; el stepper
+  // sigue a su columna numérica y las columnas `lock` nunca se ocultan.
+  const getDefaultHiddenIdsSheet = () => (opts.columns || [])
+    .map((c, idx) => (c.defaultHidden ? colIdDe(c) : null))
+    .filter(Boolean);
+  const hiddenCols = new Set(columnVisibility && Array.isArray(loadSheetPrefs().hiddenCols) ? loadSheetPrefs().hiddenCols.map(String) : getDefaultHiddenIdsSheet());
+  if (columnVisibility && hiddenCols.size) {
+    columns = columns.filter((c) => (c.lock || !hiddenCols.has(colIdDe(c)))
+      && !(c.__stepperFor && hiddenCols.has(String(c.__stepperFor))));
+  }
+  const toggleableColsSheet = columnVisibility
+    ? (opts.columns || [])
+      .map((c) => ({ id: colIdDe(c), label: c.label, lock: Boolean(c.lock) }))
+      .filter((c) => c.label && c.label.toLowerCase() !== 'acciones')
+    : [];
 
   const collapsedGroups = container.__veSheetCollapsed || new Set();
   container.__veSheetCollapsed = collapsedGroups;
@@ -159,11 +176,16 @@ export function renderSpreadsheetTable(container, opts = {}) {
 
   const matrizParaCopiar = () => {
     const cols = columns.filter(c => !c.__stepperFor && c.label);
+    const sel = selectedRowsSet.size
+      ? displayRows.filter((r, i) => !r.__isNew && selectedRowsSet.has(String(getRowId(r, i))))
+      : [];
+    const fuente = sel.length ? sel : displayRows.filter(r => !r.__isNew);
     return {
       headers: cols.map(c => String(c.label)),
       aligns: cols.map(c => (c.align === 'right' ? 'right' : c.align === 'center' ? 'center' : 'left')),
-      colWidths: cols.map(c => Math.min(300, Math.max(90, Number(c.width) || 150))),
-      rows: displayRows.filter(r => !r.__isNew).map(r => cols.map(c => valorParaCopiar(r, c))),
+      colWidths: cols.map(c => Math.min(300, Math.max(60, Number(colWidths[colIdDe(c)]) || Number(c.width) || 150))),
+      rows: fuente.map(r => cols.map(c => valorParaCopiar(r, c))),
+      seleccionadas: sel.length,
     };
   };
 
@@ -270,6 +292,10 @@ export function renderSpreadsheetTable(container, opts = {}) {
   }
 
   const hasSavedWidths = Object.keys(colWidths).length > 0;
+  const mostrarPickerCols = columnVisibility && toggleableColsSheet.length > 1;
+  const tfootHtmlFinal = (mostrarPickerCols && tfootHtml)
+    ? String(tfootHtml).replace(/<\/tr>\s*$/, '<td class="ve-col-picker-td"></td></tr>')
+    : tfootHtml;
 
   container.innerHTML = `
     ${selectable ? `
@@ -284,7 +310,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
         </div>
       </div>
     ` : ''}
-    ${(copyActions?.image || copyActions?.text) ? `<div class="actions ve-sheet-copybar mb-sm">${copyActions.image ? '<button type="button" class="btn btn-sm btn-secondary" data-sheet-copy-image>Copiar imagen</button>' : ''}${copyActions.text ? '<button type="button" class="btn btn-sm btn-secondary" data-sheet-copy-text>Copiar texto</button>' : ''}</div>` : ''}
+    ${(copyActions?.image || copyActions?.text) ? `<div class="actions ve-sheet-copybar mb-sm">${copyActions?.image ? '<button type="button" class="btn btn-sm btn-secondary" data-sheet-copy-image>Copiar imagen</button>' : ''}${copyActions?.text ? '<button type="button" class="btn btn-sm btn-secondary" data-sheet-copy-text>Copiar texto</button>' : ''}</div>` : ''}
     <div class="table-wrap">
       <table class="data-table ve-sheet-table ${compact ? 've-table-compact' : ''} ${esc(className)} no-bulk">
         <thead>
@@ -302,15 +328,17 @@ export function renderSpreadsheetTable(container, opts = {}) {
               return `<th class="${cls}" data-col-id="${esc(colId)}" ${reorderColumns && !c.__stepperFor ? 'data-ve-col-drag="1"' : ''}${initAttr}>${esc(c.label)}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" title="Arrastrar para ajustar ancho"></span>` : ''}</th>`;
             }).join('')}
             ${hasActionsCol ? '<th>Acciones</th>' : ''}
+            ${mostrarPickerCols ? renderColPickerThHtml() : ''}
           </tr>
         </thead>
         <tbody>
           ${tbodyHtml}
           ${footerHtml || ''}
         </tbody>
-        ${tfootHtml ? `<tfoot${tfootId ? ` id="${esc(tfootId)}"` : ''}>${tfootHtml}</tfoot>` : ''}
+        ${tfootHtmlFinal ? `<tfoot${tfootId ? ` id="${esc(tfootId)}"` : ''}>${tfootHtmlFinal}</tfoot>` : ''}
       </table>
     </div>
+    ${columnVisibility && toggleableColsSheet.length > 1 ? renderColPickerMenuHtml(toggleableColsSheet, hiddenCols) : ''}
     ${(onAddRow || hasSavedWidths) ? `
       <div class="actions mt-sm">
         ${onAddRow ? `<button type="button" class="btn btn-sm" data-sheet-add>${esc(addRowLabel)}</button>` : ''}
@@ -1124,12 +1152,13 @@ export function renderSpreadsheetTable(container, opts = {}) {
   });
 
   container.querySelector('[data-sheet-copy-text]')?.addEventListener('click', async () => {
-    const { headers, rows } = matrizParaCopiar();
+    const { headers, rows, seleccionadas } = matrizParaCopiar();
     const encabezado = [copyActions?.title, copyActions?.subtitle].filter(Boolean).join('\n');
     const tsv = `${encabezado ? `${encabezado}\n\n` : ''}${[headers.join('\t'), ...rows.map(r => r.map(v => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t'))].join('\n')}`;
+    const msgOk = seleccionadas ? `${seleccionadas} línea(s) copiada(s) como texto` : 'Tabla copiada como texto';
     try {
       await navigator.clipboard.writeText(tsv);
-      toast('Tabla copiada como texto', 'success');
+      toast(msgOk, 'success');
     } catch {
       const ta = document.createElement('textarea');
       ta.value = tsv;
@@ -1137,17 +1166,40 @@ export function renderSpreadsheetTable(container, opts = {}) {
       ta.select();
       const ok = document.execCommand?.('copy');
       ta.remove();
-      if (ok) toast('Tabla copiada como texto', 'success');
+      if (ok) toast(msgOk, 'success');
       else toast('No se pudo copiar al portapapeles', true);
     }
   });
 
   container.querySelector('[data-sheet-copy-image]')?.addEventListener('click', async () => {
-    const { headers, rows, aligns, colWidths } = matrizParaCopiar();
+    const { headers, rows, aligns, colWidths, seleccionadas } = matrizParaCopiar();
     const filename = String(opts.exportFilename || 'tabla.csv').replace(/\.csv$/i, '') + '.png';
     const copiado = await copiarFilasComoImagen({ headers, rows, aligns, colWidths, title: copyActions?.title || '', subtitle: copyActions?.subtitle || '', filename });
-    toast(copiado ? 'Imagen copiada al portapapeles' : 'Imagen descargada (el portapapeles no aceptó la copia)', copiado ? 'success' : true);
+    toast(copiado ? (seleccionadas ? `${seleccionadas} línea(s) copiada(s) como imagen` : 'Imagen copiada al portapapeles') : 'Imagen descargada (el portapapeles no aceptó la copia)', copiado ? 'success' : true);
   });
+
+  // Visibilidad de columnas (opt-in): mismo picker que tableEngine (menú
+  // anclado al botón, persistencia en prefs, reset a defaults).
+  if (columnVisibility && toggleableColsSheet.length > 1) {
+    bindHeaderColumnPicker(
+      container.querySelector('[data-ve-col-toggle]'),
+      container.querySelector('[data-ve-col-menu]'),
+      {
+        hiddenCols,
+        onToggle: () => {
+          saveSheetPrefs({ ...loadSheetPrefs(), hiddenCols: [...hiddenCols], colWidths });
+          renderSpreadsheetTable(container, opts);
+        },
+        onReset: () => {
+          hiddenCols.clear();
+          getDefaultHiddenIdsSheet().forEach((id) => hiddenCols.add(id));
+          Object.keys(colWidths).forEach((k) => delete colWidths[k]);
+          try { localStorage.removeItem(prefKey); } catch {}
+          renderSpreadsheetTable(container, opts);
+        },
+      },
+    );
+  }
 
   if (onAddRow) {
     container.querySelector('[data-sheet-add]')?.addEventListener('click', () => {

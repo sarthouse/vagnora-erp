@@ -231,11 +231,11 @@ function renderBulkBarHtml(bulkActions = []) {
   `;
 }
 
-function renderColPickerThHtml() {
+export function renderColPickerThHtml() {
   return `<th class="ve-col-picker-th" title="Mostrar u ocultar columnas"><button type="button" class="ve-col-picker-btn" data-ve-col-toggle aria-label="Mostrar u ocultar columnas" title="Mostrar u ocultar columnas">${ICONS.columns}</button></th>`;
 }
 
-function renderColPickerMenuHtml(toggleableCols, hiddenCols) {
+export function renderColPickerMenuHtml(toggleableCols, hiddenCols) {
   return `
     <div class="ve-col-menu" data-ve-col-menu hidden>
       <div class="ve-col-menu-title">Columnas visibles</div>
@@ -255,7 +255,7 @@ function renderColPickerMenuHtml(toggleableCols, hiddenCols) {
 let activeColMenuCleanup = null;
 let activeColMenuReposition = null;
 
-function bindHeaderColumnPicker(triggerBtn, menuEl, { hiddenCols, onToggle, onReset }) {
+export function bindHeaderColumnPicker(triggerBtn, menuEl, { hiddenCols, onToggle, onReset }) {
   if (!triggerBtn || !menuEl) return;
 
   const closeMenu = () => {
