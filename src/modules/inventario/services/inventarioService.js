@@ -489,6 +489,12 @@ export function getTrazabilidadInventario({ lote = '', producto_id = null, orden
   const sumarLote = (loteRow) => {
     if (loteRow?.id) lotesSet.set(Number(loteRow.id), loteRow);
   };
+  // Batch (Fase 0 PG): resuelve todos los lotes en una consulta (antes un findById por movimiento, con duplicados).
+  const sumarLotesPorIds = (ids) => {
+    const unicos = [...new Set((ids || []).map(Number).filter((x) => x > 0 && !lotesSet.has(x)))];
+    if (!unicos.length) return;
+    for (const l of loteRepo.query().whereIn('id', unicos).all()) sumarLote(l);
+  };
   if (loteCodigo) {
     let qbLotes = loteRepo.query().where('codigo', loteCodigo);
     if (producto_id) qbLotes.where('producto_id', Number(producto_id));
@@ -502,16 +508,11 @@ export function getTrazabilidadInventario({ lote = '', producto_id = null, orden
         .where('ms.referencia_id', Number(orden.id))
         .where('ms.lote_id', '!=', null)
         .all();
-      for (const m of movsOrden) {
-        const l = loteRepo.findById(Number(m.lote_id));
-        if (l) sumarLote(l);
-      }
+      sumarLotesPorIds(movsOrden.map((m) => Number(m.lote_id)));
     }
   }
   if (venta) {
-    for (const vl of ventaLineaRepoTraz.query().where('venta_id', Number(venta.id)).all()) {
-      if (vl.lote_id) sumarLote(loteRepo.findById(Number(vl.lote_id)));
-    }
+    sumarLotesPorIds(ventaLineaRepoTraz.query().where('venta_id', Number(venta.id)).all().map((vl) => Number(vl.lote_id || 0)));
   }
   if (orden) {
     const movsIngreso = movimientoStockRepo.query('ms')
@@ -520,7 +521,7 @@ export function getTrazabilidadInventario({ lote = '', producto_id = null, orden
       .where('ms.referencia_id', Number(orden.id))
       .where('ms.lote_id', '!=', null)
       .all();
-    for (const m of movsIngreso) sumarLote(loteRepo.findById(Number(m.lote_id)));
+    sumarLotesPorIds(movsIngreso.map((m) => Number(m.lote_id)));
   }
 
   const deltaGlobal = (r) => {
@@ -535,17 +536,40 @@ export function getTrazabilidadInventario({ lote = '', producto_id = null, orden
     return metodo === 'promedio' ? prom : Number(r.producto_costo || 0);
   };
 
-  const lotes = [...lotesSet.values()].map((loteRow) => {
-    const qbMovs = movimientoStockRepo.query('ms')
+  // Batch (Fase 0 PG): movimientos y stock de todos los lotes en dos consultas
+  // agrupadas en memoria, en vez de dos consultas por lote.
+  const loteIdsTraz = [...lotesSet.keys()];
+  const movsPorLote = new Map();
+  const stockPorLote = new Map();
+  if (loteIdsTraz.length) {
+    for (const r of movimientoStockRepo.query('ms')
       .select('ms.*', 'p.nombre as producto_nombre', 'p.sku', 'p.costo as producto_costo', 'p.costo_promedio as producto_costo_promedio', 'l.costo_unitario as lote_costo_actual', 'uo.nombre as origen_nombre', 'uo.tipo as origen_tipo', 'ud.nombre as destino_nombre', 'ud.tipo as destino_tipo')
       .innerJoin('productos', 'p', 'p.id', 'ms.producto_id')
       .leftJoin('lotes', 'l', 'l.id', 'ms.lote_id')
       .leftJoin('ubicaciones', 'uo', 'uo.id', 'ms.ubicacion_origen_id')
       .leftJoin('ubicaciones', 'ud', 'ud.id', 'ms.ubicacion_destino_id')
-      .where('ms.lote_id', Number(loteRow.id))
+      .whereIn('ms.lote_id', loteIdsTraz)
       .orderBy('ms.fecha', 'ASC')
-      .orderBy('ms.id', 'ASC');
-    const movimientos = qbMovs.all()
+      .orderBy('ms.id', 'ASC')
+      .all()) {
+      const k = Number(r.lote_id);
+      if (!movsPorLote.has(k)) movsPorLote.set(k, []);
+      movsPorLote.get(k).push(r);
+    }
+    for (const r of stockQuantRepo.query('sq')
+      .select('sq.ubicacion_id', 'sq.cantidad', 'sq.cantidad_reservada', 'u.nombre as ubicacion_nombre', 'u.tipo as ubicacion_tipo', 'sq.lote_id')
+      .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
+      .whereIn('sq.lote_id', loteIdsTraz)
+      .where('sq.cantidad', '!=', 0)
+      .all()) {
+      const k = Number(r.lote_id);
+      if (!stockPorLote.has(k)) stockPorLote.set(k, []);
+      stockPorLote.get(k).push(r);
+    }
+  }
+
+  const lotes = [...lotesSet.values()].map((loteRow) => {
+    const movimientos = (movsPorLote.get(Number(loteRow.id)) || [])
       .map(r => {
         const delta = deltaGlobal(r);
         return {
@@ -567,12 +591,7 @@ export function getTrazabilidadInventario({ lote = '', producto_id = null, orden
         };
       })
       .filter(m => m.entrada > 0 || m.salida > 0);
-    const stockActual = stockQuantRepo.query('sq')
-      .select('sq.ubicacion_id', 'sq.cantidad', 'sq.cantidad_reservada', 'u.nombre as ubicacion_nombre', 'u.tipo as ubicacion_tipo')
-      .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
-      .where('sq.lote_id', Number(loteRow.id))
-      .where('sq.cantidad', '!=', 0)
-      .all();
+    const stockActual = stockPorLote.get(Number(loteRow.id)) || [];
     return {
       lote_id: Number(loteRow.id),
       codigo: loteRow.codigo || '',

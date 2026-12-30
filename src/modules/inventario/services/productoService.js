@@ -663,8 +663,10 @@ export class ProductoService {
     // El porcentaje rige para precio y costo; un valor fijo en un campo manda solo
     // sobre ese campo. `campo` acota el alcance: 'precio' no toca el costo, 'costo' no toca el precio.
     const campoSel = ['precio', 'costo'].includes(String(b.campo || '')) ? String(b.campo) : 'ambos';
+    // Batch (Fase 0 PG): una sola consulta para toda la selección en vez de un findById por producto.
+    const porId = new Map(this.productoRepo.query().whereIn('id', ids).all().map((p) => [Number(p.id), p]));
     const filas = ids.map((id) => {
-      const p = this.productoRepo.findById(id);
+      const p = porId.get(id);
       if (!p) return null;
       const precioActual = Number(p.precio || 0);
       const costoActual = Number(p.costo || 0) > 0 ? Number(p.costo) : Number(p.costo_promedio || 0);
@@ -695,8 +697,10 @@ export class ProductoService {
     let previo;
     if (Array.isArray(b.filas) && b.filas.length) {
       const round2 = (n) => Number(Number(n || 0).toFixed(2));
+      const fids = [...new Set(b.filas.map((f) => Number(f.producto_id)).filter((x) => x > 0))];
+      const porId = new Map((fids.length ? this.productoRepo.query().whereIn('id', fids).all() : []).map((p) => [Number(p.id), p]));
       const filas = b.filas.map((f) => {
-        const p = this.productoRepo.findById(Number(f.producto_id));
+        const p = porId.get(Number(f.producto_id));
         if (!p) return null;
         const precioNuevo = f.precio_nuevo !== undefined && f.precio_nuevo !== '' ? round2(f.precio_nuevo) : Number(p.precio || 0);
         const costoNuevo = f.costo_nuevo !== undefined && f.costo_nuevo !== '' ? round2(f.costo_nuevo) : (Number(p.costo || 0) > 0 ? Number(p.costo) : Number(p.costo_promedio || 0));
