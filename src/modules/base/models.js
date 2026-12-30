@@ -305,6 +305,26 @@ export const BASE_MODELS = {
     indexes: [{ name: 'idx_dispositivos_usuario', columns: ['usuario_id'] }],
   },
 
+  // Credenciales WebAuthn (passkeys/llaves físicas FIDO2) por usuario: la
+  // clave pública SPKI queda en la DB, la privada nunca sale del autenticador.
+  usuario_credenciales_webauthn: {
+    table: 'usuario_credenciales_webauthn',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      usuario_id: { type: 'INTEGER', notNull: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      credential_id: { type: 'TEXT', notNull: true, unique: true },
+      clave_publica_spki: { type: 'TEXT', notNull: true, default: '' },
+      algoritmo: { type: 'INTEGER', notNull: true, default: -7 },
+      sign_count: { type: 'INTEGER', notNull: true, default: 0 },
+      nombre: { type: 'TEXT', default: '' },
+      transports_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      ultimo_uso_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [{ name: 'idx_webauthn_usuario', columns: ['usuario_id'] }],
+  },
+
   usuarios_accesos: {
     table: 'usuarios_accesos',
     defaultOrder: 'id DESC',

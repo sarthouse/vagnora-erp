@@ -2,6 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { esc } from '../../../lib/format.js';
 import { PASSWORD_MIN_LENGTH, CONDICIONES_IVA, esCuitCuilValido, soloDigitosDocumento } from '../../../lib/ssotConstants.js';
 import { renderDatabasesView } from './databasesView.js';
+import { opcionesPublicKeyDesdeServidor, credencialAJson } from '../../../lib/webauthnClient.js';
 
 function passwordHintHtml(id) {
   return `<p class="muted sx-0f9ed7" id="${esc(id)}">La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres.</p>`;
@@ -16,6 +17,34 @@ export async function renderAuthView(container, onAuthSuccess) {
   let demoMode = false;
   let setupCatalogo = null;
   let totpChallengeId = '';
+  let webauthnChallengeId = '';
+  let webauthnDisponible = false;
+
+  const ingresarConPasskey = async ({ esSegundoFactor }) => {
+    if (!window.PublicKeyCredential) {
+      toast('Este navegador no soporta llaves de seguridad (WebAuthn).', true);
+      return false;
+    }
+    const { challengeId, options } = await api('/api/auth/login/webauthn/options', {
+      method: 'POST',
+      body: JSON.stringify(esSegundoFactor ? { challengeId: webauthnChallengeId } : {}),
+    });
+    const cred = await navigator.credentials.get({ publicKey: opcionesPublicKeyDesdeServidor(options) });
+    if (!cred) return false;
+    const res = await api('/api/auth/login/webauthn', {
+      method: 'POST',
+      body: JSON.stringify({
+        challengeId,
+        assertion: credencialAJson(cred),
+        esSegundoFactor,
+        trustDevice: Boolean(container.querySelector('#auth-totp-trust')?.checked),
+      }),
+    });
+    toast(`Bienvenido, ${esc(res.user?.nombre || '')}`);
+    if (res.fichajeAutoRegistrado) toast('Entrada fichada automáticamente');
+    onAuthSuccess(res.user);
+    return true;
+  };
 
   const urlParams = new URLSearchParams(window.location.search);
   if (window.location.pathname === '/reset-password' && urlParams.get('token')) {
@@ -425,6 +454,7 @@ export async function renderAuthView(container, onAuthSuccess) {
                 </label>
                 <label class="checkbox-inline totp-trust-label"><input type="checkbox" id="auth-totp-trust" /> Confiar este dispositivo por 30 días (no pedir el código en este navegador)</label>
                 <button type="submit" class="btn btn-primary sx-f585b4">Entrar</button>
+                ${webauthnDisponible ? `<button type="button" class="btn btn-secondary sx-f585b4" id="btn-totp-webauthn">Usar llave de seguridad / Passkey</button>` : ''}
                 <button type="button" class="btn btn-secondary sx-f585b4" id="btn-totp-back">Volver al Login</button>
               </form>
               ${dbFooterHtml()}
@@ -449,6 +479,10 @@ export async function renderAuthView(container, onAuthSuccess) {
           if (res.fichajeAutoRegistrado) toast('Entrada fichada automáticamente');
           onAuthSuccess(res.user);
         } catch (err) { toast(err.message, true); }
+      });
+      container.querySelector('#btn-totp-webauthn')?.addEventListener('click', async () => {
+        try { await ingresarConPasskey({ esSegundoFactor: true }); }
+        catch (err) { toast(err.message || 'No se pudo verificar con la llave de seguridad', true); }
       });
       container.querySelector('#auth-totp-code')?.focus();
       return;
@@ -500,6 +534,7 @@ export async function renderAuthView(container, onAuthSuccess) {
               <button type="submit" class="btn btn-primary sx-f585b4">
                 ${mode === 'login' ? 'Entrar' : 'Crear Cuenta'}
               </button>
+              ${mode === 'login' ? `<button type="button" class="btn btn-secondary sx-f585b4" id="btn-login-passkey">Ingresar con llave de seguridad / Passkey</button>` : ''}
             </form>
 
             ${mode === 'login' && demoMode ? `
@@ -543,6 +578,10 @@ export async function renderAuthView(container, onAuthSuccess) {
     container.querySelector('#auth-tab-register').addEventListener('click', () => {
       mode = 'register';
       draw();
+    });
+    container.querySelector('#btn-login-passkey')?.addEventListener('click', async () => {
+      try { await ingresarConPasskey({ esSegundoFactor: false }); }
+      catch (err) { toast(err.message || 'No se pudo verificar con la llave de seguridad', true); }
     });
     container.querySelector('#btn-forgot-pass')?.addEventListener('click', () => {
       mode = 'forgot';
@@ -596,6 +635,8 @@ export async function renderAuthView(container, onAuthSuccess) {
           });
           if (res.needsTotp) {
             totpChallengeId = res.challengeId || '';
+            webauthnChallengeId = res.webauthnChallengeId || '';
+            webauthnDisponible = Boolean(res.webauthnDisponible);
             mode = 'totp';
             draw();
             return;

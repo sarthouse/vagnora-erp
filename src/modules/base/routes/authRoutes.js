@@ -1,4 +1,5 @@
 import * as authSvc from '../services/authService.js';
+import * as waSvc from '../services/webauthnService.js';
 import { getEmpresaConfig } from '../services/configService.js';
 import { ENV } from '../../../config/env.js';
 import { checkRateLimit, requirePasswordConfirmation } from '../../../middlewares/security.js';
@@ -96,6 +97,64 @@ const publicRouter = createRouter()
     if (!user) return;
     orNotFound(authSvc.revocarDispositivoConfiable(user, Number(params.id), req), 'Dispositivo no encontrado');
     return { ok: true };
+  }, { status: 200 })
+  .post('/api/auth/webauthn/register/options', ({ req, res }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    return waSvc.opcionesRegistroWebauthn(user, req);
+  }, { status: 200 })
+  .post('/api/auth/webauthn/register/verify', ({ req, res, body }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    try {
+      return waSvc.verificarRegistroWebauthn(user, body || {}, req);
+    } catch (e) {
+      json(res, e.status || 400, { error: e.message });
+    }
+  }, { status: 200 })
+  .get('/api/auth/webauthn/credentials', ({ req, res }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    return waSvc.listarCredenciales(user.id);
+  }, { status: 200 })
+  .del('/api/auth/webauthn/credentials/:id', ({ req, res, params }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    orNotFound(waSvc.revocarCredencial(user.id, Number(params.id)), 'Credencial no encontrada');
+    return { ok: true };
+  }, { status: 200 })
+  .post('/api/auth/login/webauthn/options', ({ req, res, body }) => {
+    const rl = checkRateLimit(req, 'login-webauthn-opt', { max: 15, windowMs: 10 * 60 * 1000 });
+    if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
+    try {
+      return waSvc.opcionesLoginWebauthn({ challengeId: body?.challengeId || null, req });
+    } catch (e) {
+      json(res, e.status || 401, { error: e.message });
+    }
+  }, { status: 200 })
+  .post('/api/auth/login/webauthn', async ({ req, res, body }) => {
+    const rl = checkRateLimit(req, 'login-webauthn', { max: 10, windowMs: 10 * 60 * 1000 });
+    if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
+    try {
+      const esPasswordless = !body?.esSegundoFactor;
+      const verif = waSvc.verificarAssertionWebauthn({
+        challengeId: body?.challengeId,
+        assertion: body?.assertion,
+        purpose: esPasswordless ? 'login-passkey' : 'login-2fa',
+        requireUV: esPasswordless,
+      });
+      const { token, user, deviceToken } = authSvc.completarSesionPorId(verif.usuarioId, req, { trustDevice: Boolean(body?.trustDevice) });
+      setSessionCookie(res, token, req);
+      if (deviceToken) {
+        const previa = res.getHeader?.('Set-Cookie');
+        const cookieDispositivo = `calc_td=${encodeURIComponent(deviceToken)}; ${cookieFlags(2592000, req)}`;
+        res.setHeader('Set-Cookie', previa ? [previa, cookieDispositivo] : cookieDispositivo);
+      }
+      const fichajeAuto = await ficharAutoLoginSiAplica(user);
+      return { user, ...(fichajeAuto ? { fichajeAutoRegistrado: true } : {}) };
+    } catch (e) {
+      json(res, e.status || 401, { error: e.message });
+    }
   }, { status: 200 })
   .post('/api/auth/register', ({ req, res, body }) => {
     const rl = checkRateLimit(req, 'register', { max: 10, windowMs: 10 * 60 * 1000 });

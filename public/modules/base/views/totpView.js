@@ -1,6 +1,54 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime } from '../../../lib/format.js';
 import { mountPageView } from '../../../lib/engine/index.js';
+import { opcionesPublicKeyDesdeServidor, credencialAJson } from '../../../lib/webauthnClient.js';
+
+async function mountWebauthnManager(container) {
+  if (!container) return;
+  const soporte = 'PublicKeyCredential' in window;
+  const cargar = async () => {
+    let credenciales = [];
+    try { credenciales = await api('/api/auth/webauthn/credentials'); } catch { credenciales = []; }
+    if (!Array.isArray(credenciales)) credenciales = [];
+    container.innerHTML = `
+      <p class="muted text-sm">Llaves de seguridad y passkeys (USB, huella/PIN del dispositivo) para ingresar sin contraseña o como segundo factor. La llave privada nunca sale de tu dispositivo.</p>
+      ${!soporte ? `<p class="mt-sm"><span class="badge badge-warn">Este navegador no soporta WebAuthn: probá con Chrome/Edge actualizados.</span></p>` : ''}
+      ${credenciales.length ? credenciales.map((c) => `
+        <div class="flex gap-sm flex-wrap totp-device-row">
+          <span>${esc(c.nombre || 'Llave de seguridad')}</span>
+          <span class="muted text-sm">Último uso: ${c.ultimo_uso_en ? esc(fmtDateTime(c.ultimo_uso_en)) : '—'}</span>
+          <button type="button" class="btn btn-sm btn-danger" data-wa-revoke="${esc(c.id)}">Revocar</button>
+        </div>`).join('') : '<p class="muted text-sm mt-sm">Todavía no registraste ninguna llave.</p>'}
+      <div class="actions mt-sm">
+        <input type="text" id="wa-nombre" placeholder="Nombre de la llave (ej. YubiKey escritorio)" maxlength="80" />
+        <button type="button" class="btn btn-primary" id="wa-registrar" ${soporte ? '' : 'disabled'}>Registrar llave / Passkey</button>
+      </div>
+    `;
+    container.querySelectorAll('[data-wa-revoke]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/api/auth/webauthn/credentials/${btn.dataset.waRevoke}`, { method: 'DELETE' });
+          toast('Llave revocada');
+          await cargar();
+        } catch (err) { toast(err.message, true); }
+      });
+    });
+    container.querySelector('#wa-registrar')?.addEventListener('click', async () => {
+      try {
+        const { challengeId, options } = await api('/api/auth/webauthn/register/options', { method: 'POST', body: JSON.stringify({}) });
+        const cred = await navigator.credentials.create({ publicKey: opcionesPublicKeyDesdeServidor(options) });
+        if (!cred) return;
+        await api('/api/auth/webauthn/register/verify', {
+          method: 'POST',
+          body: JSON.stringify({ challengeId, credential: credencialAJson(cred), nombre: container.querySelector('#wa-nombre')?.value?.trim() || '' }),
+        });
+        toast('Llave de seguridad registrada');
+        await cargar();
+      } catch (err) { toast(err.message || 'No se pudo registrar la llave', true); }
+    });
+  };
+  await cargar();
+}
 
 function dibujarQr(canvas, matrix) {
   if (!canvas || !matrix?.length) return;
@@ -174,11 +222,16 @@ export async function renderSeguridadView() {
         <div class="card-header"><div><h2>Verificación en dos pasos ${activo ? '<span class="badge badge-ok">Activa</span>' : '<span class="badge badge-muted">Inactiva</span>'}</h2><span class="muted text-sm">${activo ? 'Al iniciar sesión, además de tu contraseña se pide el código temporal de tu authenticator.' : 'Sumá un código temporal de tu authenticator como segundo factor al iniciar sesión.'}</span></div></div>
         <div class="card-body" id="totp-host"></div>
       </div>
+      <div class="card">
+        <div class="card-header"><div><h2>Llaves de seguridad / Passkeys</h2><span class="muted text-sm">Acceso con llave física o passkey del dispositivo (huella/PIN), con o sin contraseña.</span></div></div>
+        <div class="card-body" id="webauthn-host"></div>
+      </div>
     `,
     onAfterMount: () => {
       const host = root.querySelector('#totp-host');
       if (activo) mountTotpAdmin(host);
       else mountTotpEnrollment(host, { onDone: () => renderSeguridadView() });
+      mountWebauthnManager(root.querySelector('#webauthn-host'));
     },
   });
 }

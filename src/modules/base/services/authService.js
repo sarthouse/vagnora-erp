@@ -9,6 +9,7 @@ import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearC
 import { featureEnabled, listFeatureStates } from './featureFlagsService.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { generateTotpSecret, verifyTotp, generateRecoveryCodes, hashRecoveryCode, normalizeRecoveryCode } from './totpService.js';
+import { crearDesafioLoginWebauthn } from './webauthnService.js';
 import { encodeQrMatrix } from '../../../core/print/qrEncoder.js';
 import { registerCoreManifests } from '../../manifests.js';
 import { defaultModuleRegistry, MODULE_KINDS } from '../../../core/moduleRegistry.js';
@@ -457,8 +458,9 @@ export function login({ username, password }, req = null) {
       return _payloadSesion(row, { ip, user_agent });
     }
     const challengeId = _crearChallengeTotp(row, { ip, user_agent });
+    const wa = crearDesafioLoginWebauthn(row.id, req);
     registrarAccesoUsuario({ usuario_id: row.id, email_intento: uname, evento: 'login_totp_pendiente', ip, user_agent });
-    return { needsTotp: true, challengeId };
+    return { needsTotp: true, challengeId, webauthnChallengeId: wa.challengeId, webauthnDisponible: wa.disponible };
   }
   return _payloadSesion(row, { ip, user_agent });
 }
@@ -622,6 +624,24 @@ export function verificarTotpLogin({ challengeId, code, trustDevice = false } = 
   if (trustDevice) {
     try { payload.deviceToken = _emitirDispositivoConfiable(row.id, req); } catch { /* el login ya quedó creado */ }
   }
+  return payload;
+}
+
+// Completa la sesión tras verificar un segundo factor alternativo (passkey):
+// mismo payload y dispositivo confiable opcional que el login TOTP.
+export function completarSesionPorId(usuarioId, req = null, { trustDevice = false, eventoOk = 'login_ok' } = {}) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const row = _filaUsuarioCompleta(usuarioId);
+  if (!row || !row.activo) {
+    const err = new Error('Usuario no disponible.');
+    err.status = 401;
+    throw err;
+  }
+  const payload = _payloadSesion(row, { ip, user_agent });
+  if (trustDevice) {
+    try { payload.deviceToken = _emitirDispositivoConfiable(row.id, req); } catch { /* la sesión ya quedó creada */ }
+  }
+  void eventoOk;
   return payload;
 }
 
