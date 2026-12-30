@@ -174,14 +174,20 @@ test('§18 Gate de respaldo: base existente sin drill verificado no migra; con d
   db.close();
 });
 
-test('Base nueva: runPostSchemaMigrations registra los pasos y la segunda corrida los omite todos', async () => {
+test('Base nueva: runPostSchemaMigrations registra los pasos y la segunda corrida omite los aplicados', async () => {
   await withIsolatedDb(async (_dbName, conn) => {
     const aplicadas = listarMigracionesAplicadas(conn).map((m) => m.id);
     for (const id of ['multi_empresa_legacy', 'backfill_vinculos_producto_tienda', 'backfill_cct_desde_textos', 'consolidar_secuencias_canonicas']) {
       assert.ok(aplicadas.includes(id), `el paso ${id} quedó registrado en el alta de la base`);
     }
     const segunda = runPostSchemaMigrations(conn);
-    assert.ok(segunda.every((r) => r.estado === 'omitida'), `segunda corrida: ${JSON.stringify(segunda)}`);
+    // Los pasos sin_condiciones no se registran (deliberado: si mañana
+    // aparecen datos para backfillear, el paso tiene que volver a evaluarse).
+    const sinCondicionesAdmisibles = ['backfill_codigo_requerimientos', 'backfill_centro_trabajo_etapas'];
+    assert.ok(
+      segunda.every((r) => r.estado === 'omitida' || (r.estado === 'sin_condiciones' && sinCondicionesAdmisibles.includes(r.id))),
+      `segunda corrida: ${JSON.stringify(segunda)}`,
+    );
     assert.ok(aplicadas.includes('schema_data_migraciones_v1'), 'los pasos pre-schema también quedan registrados (§18)');
     const version = versionEsquema(conn);
     assert.ok(version.pasos_aplicados >= 10 && version.ultimo_paso, 'la base declara su versión por el registro de pasos');
