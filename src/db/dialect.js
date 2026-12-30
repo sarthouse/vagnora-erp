@@ -8,7 +8,7 @@ import { ENV } from '../config/env.js';
  * operador `->>` quedan resueltos acá sin tocar servicios ni módulos.
  */
 export function driverActual() {
-  return ENV.DB_DRIVER === 'pg' ? 'pg' : 'sqlite';
+  return ENV.DB_DRIVER === 'sqlite' ? 'sqlite' : 'pg';
 }
 
 /** `?` (SQLite) -> `$1, $2…` (Postgres) en orden de aparición. */

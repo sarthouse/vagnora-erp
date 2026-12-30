@@ -59,7 +59,7 @@ ERP/MES para PyMEs argentinas, pensado para correr **en tu oficina o red local**
 
 ## Inicio rápido y comandos
 
-**Requisitos:** Node.js 22.5+ o 24 LTS (usa `node:sqlite` nativo; Postgres 17 co-ubicado solo si se activa `DB_DRIVER=pg`). **Dependencias npm:** solo `pg` (driver PostgreSQL, se instala con `npm install`).
+**Requisitos:** Node.js 22.5+ o 24 LTS y PostgreSQL 17+ alcanzable con baja latencia (co-ubicado o administrado cercano; es el motor por defecto). **Dependencias npm:** solo `pg` (driver PostgreSQL, se instala con `npm install`).
 
 **Primeros 5 minutos (demo local):**
 
