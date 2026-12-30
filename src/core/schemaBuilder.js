@@ -5,7 +5,8 @@ export function tipoColumnaSql(tipo, driver = driverActual()) {
   const t = String(tipo || 'TEXT').toUpperCase();
   if (driver !== 'pg') return t;
   if (t === 'REAL') return 'double precision';
-  if (t === 'INTEGER') return 'integer';
+  // bigint en todo INTEGER: SQLite es int64 y hay datos reales >2^31 (ids externos).
+  if (t === 'INTEGER') return 'bigint';
   if (t === 'TEXT') return 'text';
   return t;
 }
@@ -104,6 +105,16 @@ export function buildTablesSql(models, driver = driverActual()) {
   return models.map((m) => buildCreateTableSql(m, driver)).join('\n\n');
 }
 
+/** Quita las cláusulas REFERENCES de un CREATE TABLE (las FK van en la segunda pasada PG). */
+export function quitarReferenciasSql(sql) {
+  return String(sql).split('\n').map((linea) => {
+    const idx = linea.indexOf(' REFERENCES ');
+    if (idx < 0) return linea;
+    const coma = /,\s*$/.test(linea) ? ',' : '';
+    return linea.slice(0, idx) + coma;
+  }).join('\n');
+}
+
 /**
  * FKs como ALTER TABLE separados (Fase 1 PG): hay ciclos reales entre tablas
  * (empresas <-> listas_precios vía empresa_id inyectado) y Postgres exige la
@@ -169,7 +180,7 @@ export function syncModelColumns(db, models) {
         ddl += formatDefault(f.default);
       }
 
-      agregar(model.table, name, esPg ? ddl.replace(/\bINTEGER\b/g, 'integer').replace(/\bTEXT\b/g, 'text') : ddl);
+      agregar(model.table, name, esPg ? ddl.replace(/\bINTEGER\b/g, 'bigint').replace(/\bTEXT\b/g, 'text') : ddl);
       existing.add(name);
     }
 

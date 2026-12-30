@@ -9,6 +9,7 @@ import { ENV } from '../../../config/env.js';
 import { DB_DIR, getDbPath, getCurrentDbName, getConnection, closeConnection, isValidDbName, pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg } from '../../../db.js';
 import { PgConnection } from '../../../db/pgFacade.js';
 import { importarDumpPg } from '../../../db/pgDump.js';
+import { migrarSqliteAPg } from '../../../db/pgMigrateData.js';
 import { extraerEntradasZip } from '../../../core/xlsxEngine.js';
 import { esBackupCifrado, descifrarBufferBackup } from '../../../core/backupCrypto.js';
 import { getEmpresaConfig } from './configService.js';
@@ -201,19 +202,24 @@ export class BackupRestoreService {
   _verificarDumpPg(entradas, { cifrado, buffer, inicio }) {
     const nombresEntradas = this._nombresDe(entradas);
     const nombreDump = nombresEntradas.find((n) => n.endsWith('.sql') || n.endsWith('.dump'));
-    if (!nombreDump) {
-      if (nombresEntradas.some((n) => n.endsWith('.sqlite'))) {
-        throw new Error('El respaldo es SQLite y esta instancia corre PostgreSQL: convertilo con la migración de datos (Fase 2) antes de restaurarlo.');
-      }
-      throw new Error('El respaldo no contiene un dump SQL.');
+    const nombreSqlite = nombresEntradas.find((n) => n.endsWith('.sqlite'));
+    if (!nombreDump && !nombreSqlite) {
+      throw new Error('El respaldo no contiene un dump SQL ni una base .sqlite.');
     }
     const tmpDir = fs.mkdtempSync(path.join(this.tmpDirFn(), 'vgn-restore-pg-'));
     const tempApp = `drillverify-${process.pid.toString(36)}${Date.now().toString(36).slice(-6)}`;
     try {
-      const rutaTmp = path.join(tmpDir, 'verificacion.sql');
-      fs.writeFileSync(rutaTmp, this._entradaDe(entradas, nombreDump));
-      crearBasePg(tempApp);
-      importarDumpPg(tempApp, rutaTmp);
+      if (nombreDump) {
+        const rutaTmp = path.join(tmpDir, 'verificacion.sql');
+        fs.writeFileSync(rutaTmp, this._entradaDe(entradas, nombreDump));
+        crearBasePg(tempApp);
+        importarDumpPg(tempApp, rutaTmp);
+      } else {
+        // Legado (Fase 2): el respaldo .sqlite se convierte a PG efímero para verificarlo.
+        const rutaTmp = path.join(tmpDir, 'verificacion.sqlite');
+        fs.writeFileSync(rutaTmp, this._entradaDe(entradas, nombreSqlite));
+        migrarSqliteAPg({ origenSqlite: rutaTmp, destinoApp: tempApp });
+      }
       const conteos = this._conteosPg(tempApp);
       const ok = TABLAS_CLAVE.every((t) => conteos[t] != null);
       return {
@@ -360,13 +366,22 @@ export class BackupRestoreService {
     const { entradas } = this._descomprimirBuffer(bufferEntrada);
     const nombres = this._nombresDe(entradas);
     const nombreDump = nombres.find((n) => n.endsWith('.sql') || n.endsWith('.dump'));
+    const nombreSqlite = nombres.find((n) => n.endsWith('.sqlite'));
+    const nombreDatos = nombreDump || nombreSqlite;
     const destino = this._nombreDestinoLibre(nombreDestino);
     const tmpDir = fs.mkdtempSync(path.join(this.tmpDirFn(), 'vgn-restore-pg-'));
     try {
-      const rutaDump = path.join(tmpDir, 'restore.sql');
-      fs.writeFileSync(rutaDump, this._entradaDe(entradas, nombreDump));
-      crearBasePg(destino);
-      importarDumpPg(destino, rutaDump);
+      if (nombreDump) {
+        const rutaDump = path.join(tmpDir, 'restore.sql');
+        fs.writeFileSync(rutaDump, this._entradaDe(entradas, nombreDump));
+        crearBasePg(destino);
+        importarDumpPg(destino, rutaDump);
+      } else {
+        // Legado (Fase 2): convertir el .sqlite del respaldo a la base destino nueva.
+        const rutaSqlite = path.join(tmpDir, 'restore.sqlite');
+        fs.writeFileSync(rutaSqlite, this._entradaDe(entradas, nombreSqlite));
+        migrarSqliteAPg({ origenSqlite: rutaSqlite, destinoApp: destino });
+      }
       const uploads = this._restaurarUploads(entradas, nombres, destino);
       getConnection(destino);
       closeConnection(destino);
@@ -375,7 +390,7 @@ export class BackupRestoreService {
       return {
         ok: true,
         base_destino: destino,
-        base_origen: nombreDump,
+        base_origen: nombreDatos,
         archivo_origen: origenArchivo || '',
         tablas: conteos,
         uploads_restaurados: uploads,
