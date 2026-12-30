@@ -108,6 +108,41 @@ function abrirModalTotpForzado() {
   });
 }
 
+// Recordatorio suave de 2FA para roles sensibles: cerrable y posponible
+// 7 días por usuario/base; nunca bloquea el trabajo.
+let totpSuaveAbierto = false;
+function abrirModalTotpSuave() {
+  if (totpSuaveAbierto || !window.__currentUser?.totp_requerido_suave) return;
+  const dbName = window.__currentDbName || 'db';
+  const claveSnooze = `vng_totp_suave_postergado:${dbName}:${window.__currentUser.id || 'x'}`;
+  try {
+    if (Number(localStorage.getItem(claveSnooze) || 0) > Date.now()) return;
+  } catch { /* sin almacenamiento: se muestra igual */ }
+  totpSuaveAbierto = true;
+  const snoozear = () => {
+    try { localStorage.setItem(claveSnooze, String(Date.now() + 7 * 24 * 60 * 60 * 1000)); } catch { /* ignore */ }
+    totpSuaveAbierto = false;
+  };
+  createModal({
+    title: 'Verificación en dos pasos recomendada',
+    bodyHtml: `
+      <p class="muted text-sm mb-sm">Tu rol maneja facturación y/o dinero: activá el segundo factor (app authenticator) para proteger tu cuenta. Podés hacerlo ahora o posponerlo.</p>
+      <div id="totp-suave-host"></div>`,
+    footerHtml: '<button type="button" class="btn" data-totp-suave-posponer>Recordar más tarde</button>',
+    onCancel: () => snoozear(),
+    onMount: (panel, cleanup) => {
+      mountTotpEnrollment(panel.querySelector('#totp-suave-host'), {
+        onDone: () => {
+          totpSuaveAbierto = false;
+          if (window.__currentUser) window.__currentUser.totp_requerido_suave = false;
+          cleanup();
+        },
+      });
+      panel.querySelector('[data-totp-suave-posponer]')?.addEventListener('click', () => { snoozear(); cleanup(); });
+    },
+  });
+}
+
 // Respaldo: si alguna ruta llega al gate de 2FA sin pasar por el login
 // (sesión restaurada, versiones mezcladas por caché), el alta se abre igual.
 window.addEventListener('vagnora:totp-requerido', () => abrirModalTotpForzado());
@@ -132,6 +167,7 @@ function setAuthenticatedUI(user) {
   if (user) {
     // 2FA obligatorio para administradores: modal no cerrable hasta activar.
     if (user.totp_requerido) abrirModalTotpForzado();
+    else if (user.totp_requerido_suave) abrirModalTotpSuave();
     // Atajo de fichaje en navbar: solo para usuarios con legajo de empleado.
     const btnFichar = document.getElementById('btn-navbar-fichar');
     if (btnFichar) {

@@ -262,3 +262,49 @@ test('Validación de entrada: JSON malformado devuelve 400 y ruta inexistente de
     assert.equal(notFoundRes.statusCode, 404);
   });
 });
+
+test('2FA suave: rol sensible sin TOTP recibe recordatorio sin bloqueo; rol de lectura no', async () => {
+  await withIsolatedDb(async () => {
+    authSvc.setupInitialAdmin({ username: 'admin_suave', nombre: 'Admin', password: 'Password123!' });
+
+    const grupoSensible = authSvc.createGrupo({ nombre: 'Ventas TOTP suave', permisos: ['ventas.ver', 'ventas.editar'] });
+    authSvc.createUsuario({
+      username: 'vendedor_suave',
+      nombre: 'Vendedor Suave',
+      password: 'UserPass123!',
+      grupo_id: grupoSensible,
+      activo: 1,
+    });
+    const grupoLectura = authSvc.createGrupo({ nombre: 'Lectura TOTP suave', permisos: ['ventas.ver'] });
+    authSvc.createUsuario({
+      username: 'lector_suave',
+      nombre: 'Lector Suave',
+      password: 'UserPass123!',
+      grupo_id: grupoLectura,
+      activo: 1,
+    });
+
+    const loginVendedor = await callApi({
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'vendedor_suave', password: 'UserPass123!' },
+    });
+    assert.equal(loginVendedor.statusCode, 200);
+    assert.equal(loginVendedor.jsonBody?.user?.totp_requerido, false);
+    assert.equal(loginVendedor.jsonBody?.user?.totp_requerido_suave, true);
+
+    // Suave = no bloqueante: la sesión opera sin activar el 2FA.
+    const cookieVendedor = extractCookieHeader(loginVendedor, 'calc_sid');
+    const ventasRes = await callApi({ method: 'GET', path: '/api/ventas', headers: { cookie: cookieVendedor } });
+    assert.notEqual(ventasRes.jsonBody?.totp_requerido, true);
+    assert.equal(ventasRes.statusCode, 200);
+
+    const loginLector = await callApi({
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'lector_suave', password: 'UserPass123!' },
+    });
+    assert.equal(loginLector.statusCode, 200);
+    assert.equal(loginLector.jsonBody?.user?.totp_requerido_suave, false);
+  });
+});

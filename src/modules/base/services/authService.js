@@ -177,6 +177,10 @@ function _empleadoIdDeUsuario(row) {
   } catch { return null; }
 }
 
+// Permisos que disparan el recordatorio suave de 2FA (no bloqueante):
+// facturar/anular, registrar/aprobar compras y mover dinero.
+const PERMISOS_TOTP_SENSIBLES = ['ventas.editar', 'ventas.anular', 'compras.editar', 'compras.aprobar', 'tesoreria.editar', 'tesoreria.cobrar', 'tesoreria.pagar'];
+
 function mapUserRow(row) {
   if (!row) return null;
   const permisos = parsePermisos(row.permisos_json);
@@ -198,6 +202,11 @@ function mapUserRow(row) {
     // 2FA: nunca viajan el secreto ni los hashes; solo el estado.
     totp_activo: Number(row.totp_activo || 0) === 1,
     totp_requerido: Boolean(row.es_admin) && Number(row.totp_activo || 0) !== 1 && !ENV.DEMO_MODE,
+    // Recordatorio no bloqueante para roles sensibles (nunca para admins: ellos van por el gate duro).
+    totp_requerido_suave: !Boolean(row.es_admin)
+      && Number(row.totp_activo || 0) !== 1
+      && !ENV.DEMO_MODE
+      && PERMISOS_TOTP_SENSIBLES.some((p) => hasPermission({ permisos, es_admin: false }, p)),
   };
 }
 
