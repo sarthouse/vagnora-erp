@@ -28,7 +28,7 @@ function requireMaster(req, res, bodyKey = '') {
 const router = createRouter();
 
 router
-  .get('/api/databases/current', ({ req }) => ({ current: getCurrentDbName(), unlocked: isMasterUnlocked(req) }))
+  .get('/api/databases/current', ({ req }) => ({ current: getCurrentDbName(), unlocked: isMasterUnlocked(req), driver: ENV.DB_DRIVER }))
   .post('/api/databases/unlock', ({ req, res, body }) => {
     const rl = checkRateLimit(req, 'db-unlock', { max: 10, windowMs: 10 * 60 * 1000 });
     if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
@@ -39,7 +39,7 @@ router
   }, { status: 200 })
   .get('/api/databases', ({ req, res }) => {
     if (!requireMaster(req, res)) return;
-    return { current: getCurrentDbName(), databases: dbMgrSvc.listDatabases() };
+    return { current: getCurrentDbName(), driver: ENV.DB_DRIVER, databases: dbMgrSvc.listDatabases() };
   })
   .post('/api/databases/duplicate', ({ req, res, body }) => {
     if (!requireMaster(req, res, body.master_key)) return;

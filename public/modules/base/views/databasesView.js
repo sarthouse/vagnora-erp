@@ -16,20 +16,23 @@ export async function renderDatabasesView(container, { onBack = null, requireSel
   async function load() {
     const info = await api('/api/databases/current');
     state.current = info.current;
+    state.driver = info.driver || '';
     state.unlocked = Boolean(info.unlocked);
     if (state.unlocked) {
       const list = await api('/api/databases');
       state.databases = list.databases || [];
       state.current = list.current;
+      if (list.driver) state.driver = list.driver;
     }
     draw();
   }
 
   function draw() {
+    const sufijoArchivo = state.driver === 'pg' ? '' : '.sqlite';
     mountPageView(target, {
       title: 'Instancias de Base de Datos',
       subtitle: state.current
-        ? `Base activa en esta sesión: ${state.current}.sqlite`
+        ? `Base activa en esta sesión: ${state.current}${sufijoArchivo}`
         : 'No hay ninguna base de datos activa. Desbloqueá con la clave maestra para crear o elegir una.',
       actions: (onBack && !requireSelection)
         ? [{ label: '← Volver al Login', id: 'btn-db-back', className: 'btn btn-secondary' }]
@@ -78,7 +81,7 @@ export async function renderDatabasesView(container, { onBack = null, requireSel
         paginate: false,
         emptyText: 'No hay bases de datos disponibles.',
         columns: [
-          { label: 'Instancia', render: d => `<strong>${esc(d.name)}</strong><span class="muted">.sqlite</span>` },
+          { label: 'Instancia', render: d => `<strong>${esc(d.name)}</strong><span class="muted">${state.driver === 'pg' ? '' : '.sqlite'}</span>` },
           { label: 'Tamaño', align: 'right', render: d => fmtSize(d.sizeBytes) },
           { label: 'Última Modificación', render: d => `<span class="muted">${esc(fmtDateTimeAr(d.updatedAt))}</span>` },
           {
