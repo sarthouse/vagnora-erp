@@ -3,6 +3,7 @@ import { MODELS } from '../../../db/models.js';
 import { ESTADOS_VENTA, ESTADOS_COBRO } from '../../../core/stateMachine.js';
 import { featureEnabled } from '../../base/services/featureFlagsService.js';
 import { createCobro } from '../../tesoreria/services/cobrosService.js';
+import * as afipSvc from '../../afip/services/afipService.js';
 
 export const FCE_TIPOS_FACTURA = ['FCE-A', 'FCE-B', 'FCE-C'];
 export const FCE_ESTADOS = ['Pendiente', 'Aceptada', 'Rechazada', 'Cedida'];
@@ -64,6 +65,7 @@ export class FceService {
     this.cuentaRepo = deps.cuentaRepo || new BaseRepository({ model: MODELS.cuentas });
     this.createCobroFn = deps.createCobroFn || createCobro;
     this.featureEnabledFn = deps.featureEnabledFn || featureEnabled;
+    this.consultarArcaFn = deps.consultarArcaFn || ((venta) => afipSvc.consultarEstadoFceArca(venta));
   }
 
   seguimientoHabilitado() {
@@ -124,6 +126,25 @@ export class FceService {
     }
     this.ventaRepo.update(venta.id, patch, user);
     return vistaFce({ ...venta, ...patch });
+  }
+
+  /** Sincroniza el estado de aceptación desde WSFECred (ARCA). */
+  async sincronizarEstadoFceArca(ventaId, user = null) {
+    this._exigirHabilitado();
+    const venta = this._exigirFce(this.ventaRepo.findById(Number(ventaId)));
+    if (!venta) return null;
+    if (String(venta.fce_estado || '') === 'Cedida') {
+      throw new Error('Esta FCE ya fue cedida: su estado ya no se sincroniza desde acá.');
+    }
+    const rem = await this.consultarArcaFn(venta);
+    if (!rem?.encontrado) {
+      throw new Error('ARCA no devolvió esta factura entre los comprobantes FCE emitidos consultados. Verificá certificado/servicio WSFECred y que el comprobante tenga CAE.');
+    }
+    const raw = String(rem.estado_raw || rem.tipo_aceptacion || '');
+    const estado = /acept/i.test(raw) ? 'Aceptada' : /rechaz/i.test(raw) ? 'Rechazada' : 'Pendiente';
+    const fecha = cut10(String(rem.fecha_hora_aceptacion || '').slice(0, 10)) || undefined;
+    const vista = this.actualizarEstadoFce(venta.id, { estado, fecha }, user);
+    return { ...vista, estado_arca: raw, sincronizado: true };
   }
 
   /**
@@ -187,4 +208,5 @@ export const defaultFceService = new FceService();
 export const asegurarSeguimientoFce = (...args) => defaultFceService.asegurarSeguimientoFce(...args);
 export const actualizarEstadoFce = (...args) => defaultFceService.actualizarEstadoFce(...args);
 export const registrarCesionFce = (...args) => defaultFceService.registrarCesionFce(...args);
+export const sincronizarEstadoFceArca = (...args) => defaultFceService.sincronizarEstadoFceArca(...args);
 export const seguimientoHabilitado = (...args) => defaultFceService.seguimientoHabilitado(...args);

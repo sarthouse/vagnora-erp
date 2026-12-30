@@ -187,6 +187,45 @@ export function getMonedaAfipCode(moneda = 'ARS') {
  * canónico display o '' si el texto no se reconoce. Lo usan la carga de
  * contactos y los importadores de canales (antes cada uno tenía el suyo).
  */
+/**
+ * Umbral de identificación del consumidor final (RG 1415, Anexo II): desde
+ * este importe la operación debe identificarse (CUIT/CUIL/CDI o DNI; para
+ * extranjeros, documento de origen o pasaporte).
+ */
+export const UMBRAL_IDENTIFICACION_CONSUMIDOR_FINAL = 10000000;
+
+function fechaUtc(iso) {
+  const m = String(iso || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Días corridos entre dos fechas ISO (b − a). Null si alguna no es válida. */
+export function diasCorridosDesde(hastaIso, desdeIso) {
+  const a = fechaUtc(desdeIso);
+  const b = fechaUtc(hastaIso);
+  if (!a || !b) return null;
+  return Math.round((b - a) / 86400000);
+}
+
+/**
+ * Ventana de retroactividad de la `CbteFch` ante ARCA (Manual WSFEv1):
+ * Concepto 1 (productos) hasta 5 días corridos; servicios (2/3) hasta 10.
+ * Devuelve null si está dentro de ventana o un mensaje si la excede.
+ */
+export function mensajeVentanaFechaArca({ fecha, concepto = 1, hoy } = {}) {
+  const f = String(fecha || '').slice(0, 10);
+  const h = String(hoy || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  if (!fechaUtc(f)) return `La fecha del comprobante (${f || 'sin fecha'}) no es válida para autorizar en ARCA.`;
+  const dias = diasCorridosDesde(h, f);
+  const maxDias = Number(concepto) > 1 ? 10 : 5;
+  if (dias !== null && dias > maxDias) {
+    return `La fecha del comprobante ${f} queda fuera de la ventana de ARCA: con concepto ${Number(concepto) > 1 ? 'de servicios' : 'de productos'} solo se puede emitir hasta ${maxDias} días corridos antes (van ${dias}). Emitila con fecha de hoy o elegí otra fecha dentro de la ventana.`;
+  }
+  return null;
+}
+
 export function normalizarCondicionIva(raw) {
   const s = String(raw || '').trim();
   if (!s) return '';
@@ -197,6 +236,9 @@ export function normalizarCondicionIva(raw) {
   if (code === 'CF') return 'Consumidor Final';
   const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (norm.includes('no alcanzado')) return 'IVA No Alcanzado';
+  if (norm.includes('proveedor del exterior') || norm.includes('proveedor exterior')) return 'Proveedor del Exterior';
+  if (norm.includes('cliente del exterior') || norm.includes('cliente exterior') || norm.includes('exterior')) return 'Cliente del Exterior';
+  if (norm.includes('liberado') || norm.includes('19640')) return 'IVA Liberado Ley 19640';
   if (norm.includes('no categorizado') || norm === 'nc') return 'No Categorizado';
   if (norm === 'responsable') return 'Responsable Inscripto';
   return '';

@@ -64,7 +64,9 @@ function dividirNumero(numero) {
   const raw = String(numero || '').trim();
   const m = raw.match(/^(?:[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+\s+)?(\d{4,5})-(\d{6,8})$/);
   if (m) return { ptoVta: m[1].padStart(4, '0'), cbteNro: m[2] };
-  return { ptoVta: '0001', cbteNro: raw || '-' };
+  // Sin patrón PV-número no se inventa un punto de venta: el documento se
+  // identifica solo con su número completo (secuencias internas sin PV).
+  return { ptoVta: null, cbteNro: raw || '-' };
 }
 
 function formatearCelda(valor, formato) {
@@ -122,9 +124,11 @@ export function renderDocument(spec = {}, emp = {}) {
       return yLine + 3;
     }
     // fiscal (hoja o ticket)
-    const { ptoVta, cbteNro } = (enc.ptoVta && enc.cbteNro)
-      ? { ptoVta: enc.ptoVta, cbteNro: enc.cbteNro }
-      : dividirNumero(enc.numero || '');
+    const { ptoVta, cbteNro } = enc.sinPuntoDeVenta
+      ? { ptoVta: null, cbteNro: String(enc.numero || '-') }
+      : (enc.ptoVta && enc.cbteNro)
+        ? { ptoVta: enc.ptoVta, cbteNro: enc.cbteNro }
+        : dividirNumero(enc.numero || '');
     if (isTicket) {
       const { y } = drawTicketHeader(doc, {
         wMm: pageW,
@@ -225,7 +229,9 @@ export function renderDocument(spec = {}, emp = {}) {
     const columnas = bloque.columnas || [];
     const filas = bloque.filas || [];
     const totalW = columnas.reduce((s, c) => s + (Number(c.ancho) || 0), 0) || w;
-    const escala = Math.min(1, (w - 4) / totalW);
+    // La tabla ocupa siempre el ancho útil: achica si sobra y estira si falta
+    // (sin estirar quedaban huecos en blanco a la derecha de tablas angostas).
+    const escala = (w - 4) / totalW;
     const anchos = columnas.map(c => (Number(c.ancho) || 0) * escala);
     const x0 = m + 2;
     const xs = [];
@@ -235,13 +241,20 @@ export function renderDocument(spec = {}, emp = {}) {
     const stepLinea = 3.4;
 
     const dibujarEncabezadoTabla = () => {
-      doc.rect(m, curY, w, 6, { fill: fillHeader, stroke: borderCol, lineWidth: 0.5 });
+      // Rótulos envueltos al ancho de su columna: la banda crece con la mayor
+      // cantidad de líneas para que ningún título se corte contra la vecina.
+      const sizeEnc = baseSz - 0.4;
+      const lineasEnc = columnas.map((c, i) => wrapTextMm(String(c.label || ''), Math.max(8, anchos[i] - 3), sizeEnc, true));
+      const altoBanda = Math.max(6, Math.max(...lineasEnc.map(l => l.length), 1) * 3.2 + 2.4);
+      doc.rect(m, curY, w, altoBanda, { fill: fillHeader, stroke: borderCol, lineWidth: 0.5 });
       columnas.forEach((c, i) => {
-        doc.text(String(c.label || ''), c.align === 'right' ? xs[i] + anchos[i] - 2 : xs[i] + 1, curY + 1.8, {
-          size: baseSz - 0.4, bold: true, align: c.align || 'left',
+        lineasEnc[i].forEach((ln, k) => {
+          doc.text(ln, c.align === 'right' ? xs[i] + anchos[i] - 2 : xs[i] + 1, curY + 1.8 + k * 3.2, {
+            size: sizeEnc, bold: true, align: c.align || 'left',
+          });
         });
       });
-      curY += 7;
+      curY += altoBanda + 1;
     };
 
     if (bloque.titulo) {
@@ -306,7 +319,7 @@ export function renderDocument(spec = {}, emp = {}) {
     const alto = tieneQr ? 26 : 10;
     asegurarEspacio(alto);
     let y = curY;
-    if (bloque.cae) doc.text(`CAE N°: ${bloque.cae}${bloque.vtoCae ? ` · Vto. CAE: ${fmtDateAr(bloque.vtoCae)}` : ''}`, m + 3, y, { size: baseSz - 0.3, bold: true });
+    if (bloque.cae) doc.text(`${bloque.caeLabel || 'CAE'} N°: ${bloque.cae}${bloque.vtoCae ? ` · Vto. ${bloque.caeLabel || 'CAE'}: ${fmtDateAr(bloque.vtoCae)}` : ''}`, m + 3, y, { size: baseSz - 0.3, bold: true });
     else if (bloque.cai) doc.text(`CAI N°: ${bloque.cai}${bloque.vtoCai ? ` · Vto. CAI: ${fmtDateAr(bloque.vtoCai)}` : ''}`, m + 3, y, { size: baseSz - 0.3, bold: true });
     if (bloque.leyenda) {
       y += 4;

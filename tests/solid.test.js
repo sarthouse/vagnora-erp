@@ -522,7 +522,10 @@ test('SOLID (DIP): Producción (Produccion, Pedido, Presupuesto) y Nómina valid
   // PedidoService
   const deletedPedidos = [];
   const pedidoSvc = new PedidoService({
-    requerimientoRepo: { delete: (id) => { deletedPedidos.push(id); return true; } },
+    requerimientoRepo: {
+      findById: (id) => ({ id, estado: 'Borrador' }),
+      delete: (id) => { deletedPedidos.push(id); return true; },
+    },
   });
   assert.equal(pedidoSvc.deleteRequerimiento(12), true);
   assert.deepEqual(deletedPedidos, [12]);

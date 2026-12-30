@@ -36,6 +36,12 @@ const ordenPdfHandler = ({ res, params }) => {
   sendPdf(res, renderDocument(spec, empCfg), `Orden_${detalle.orden.codigo || id}.pdf`);
 };
 
+// Tras editar una receta, los requerimientos en borrador que la usan
+// re-explotan su snapshot de insumos (el servicio loguea por requerimiento).
+const trasCambioReceta = (recetaId) => {
+  try { pedSvc.recalcularBorradoresDeReceta(recetaId); } catch { /* no debe tumbar el guardado de la receta */ }
+};
+
 const pedidoPdfHandler = ({ res, params }) => {
   const detalle = orNotFound(pedSvc.getRequerimientoDetalle(Number(params.id)), 'Requerimiento no encontrado');
   const empCfg = getEmpresaConfig();
@@ -176,24 +182,27 @@ const router = createRouter()
     if (!body.plantilla_id || !body.nombre?.trim()) throw new Error('Producto y nombre de receta son obligatorios');
     return { id: recSvc.createReceta(body, user) };
   })
-  .post('/api/recetas/:id/calcular-costo', ({ params, body, user }) =>
-    orNotFound(recSvc.calcularCostoDesdeReceta(Number(params.id), { aplicar: body?.aplicar !== false, user }), 'Receta no encontrada'), { status: 200 })
+  .post('/api/recetas/:id/calcular-costo', ({ params, body, user }) => {
+    const res = orNotFound(recSvc.calcularCostoDesdeReceta(Number(params.id), { aplicar: body?.aplicar !== false, user }), 'Receta no encontrada');
+    trasCambioReceta(Number(params.id));
+    return res;
+  }, { status: 200 })
   .post('/api/recetas/:id/duplicar', ({ params, body, user }) => ({
     id: orNotFound(recSvc.duplicateReceta(Number(params.id), body || {}, user), 'Receta no encontrada'),
   }))
-  .post('/api/recetas/:id/lineas', ({ params, body, user }) => ({ id: recSvc.addRecetaLinea(Number(params.id), body, user) }))
-  .put('/api/recetas/:id/lineas-orden', ({ params, body, user }) => ({ ok: recSvc.reordenarLineasReceta(Number(params.id), body?.ids || [], user) }))
+  .post('/api/recetas/:id/lineas', ({ params, body, user }) => { const id = recSvc.addRecetaLinea(Number(params.id), body, user); trasCambioReceta(Number(params.id)); return { id }; })
+  .put('/api/recetas/:id/lineas-orden', ({ params, body, user }) => { const ok = recSvc.reordenarLineasReceta(Number(params.id), body?.ids || [], user); trasCambioReceta(Number(params.id)); return { ok }; })
   .post('/api/recetas/:id/etapas', ({ params, body, user }) => {
     if (!body.nombre?.trim()) throw new Error('El nombre de la etapa es obligatorio');
     return { id: recSvc.addRecetaEtapa(Number(params.id), body, user) };
   })
   .get('/api/recetas/:id', ({ params }) => orNotFound(recSvc.getRecetaById(Number(params.id)), 'Receta no encontrada'))
-  .put('/api/recetas/:id', ({ params, body, user }) => { orNotFound(recSvc.updateReceta(Number(params.id), body, user), 'Receta no encontrada'); return { ok: true }; })
+  .put('/api/recetas/:id', ({ params, body, user }) => { orNotFound(recSvc.updateReceta(Number(params.id), body, user), 'Receta no encontrada'); trasCambioReceta(Number(params.id)); return { ok: true }; })
   .del('/api/recetas/:id', ({ params }) => { recSvc.deleteReceta(Number(params.id)); return { ok: true }; })
-  .put('/api/receta-etapas/:id', ({ params, body, user }) => { orNotFound(recSvc.updateRecetaEtapa(Number(params.id), body, user), 'Etapa de receta no encontrada'); return { ok: true }; })
-  .del('/api/receta-etapas/:id', ({ params, user }) => { recSvc.deleteRecetaEtapa(Number(params.id), user); return { ok: true }; })
-  .put('/api/receta-lineas/:id', ({ params, body, user }) => { orNotFound(recSvc.updateRecetaLinea(Number(params.id), body, user), 'Línea de receta no encontrada'); return { ok: true }; })
-  .del('/api/receta-lineas/:id', ({ params, user }) => { recSvc.deleteRecetaLinea(Number(params.id), user); return { ok: true }; })
+  .put('/api/receta-etapas/:id', ({ params, body, user }) => { const rid = recSvc.getRecetaIdDeEtapa(Number(params.id)); orNotFound(recSvc.updateRecetaEtapa(Number(params.id), body, user), 'Etapa de receta no encontrada'); trasCambioReceta(rid); return { ok: true }; })
+  .del('/api/receta-etapas/:id', ({ params, user }) => { const rid = recSvc.getRecetaIdDeEtapa(Number(params.id)); recSvc.deleteRecetaEtapa(Number(params.id), user); trasCambioReceta(rid); return { ok: true }; })
+  .put('/api/receta-lineas/:id', ({ params, body, user }) => { const rid = recSvc.getRecetaIdDeLinea(Number(params.id)); orNotFound(recSvc.updateRecetaLinea(Number(params.id), body, user), 'Línea de receta no encontrada'); trasCambioReceta(rid); return { ok: true }; })
+  .del('/api/receta-lineas/:id', ({ params, user }) => { const rid = recSvc.getRecetaIdDeLinea(Number(params.id)); recSvc.deleteRecetaLinea(Number(params.id), user); trasCambioReceta(rid); return { ok: true }; })
 
   // --- PRESUPUESTOS ---
   .get('/api/presupuesto', ({ query }) => {

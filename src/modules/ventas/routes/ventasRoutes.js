@@ -143,10 +143,13 @@ const router = createRouter()
   .get('/api/ventas/monotributo-control', ({ query }) => getMonotributoControl({ anio: query.get('anio') || '' }))
   .get('/api/ventas/pendientes-factura', () => ticketSvc.listTicketsPendientesFactura())
   .post('/api/ventas/:id/cae', async ({ params, user }) => ventaSvc.emitirCaeVenta(Number(params.id), user), { status: 200 })
+  .post('/api/ventas/:id/cae-recuperar', async ({ params }) => afipSvc.recuperarCaeVenta(Number(params.id)), { status: 200 })
+  .post('/api/ventas/:id/caea', async ({ params }) => afipSvc.emitirVentaConCaea(Number(params.id)), { status: 200 })
   .post('/api/ventas/:id/fce-estado', ({ params, body, user }) => orNotFound(fceSvc.actualizarEstadoFce(Number(params.id), body || {}, user), 'Venta no encontrada'), { status: 200 })
+  .post('/api/ventas/:id/fce-sincronizar', async ({ params, user }) => orNotFound(await fceSvc.sincronizarEstadoFceArca(Number(params.id), user), 'Venta no encontrada'), { status: 200 })
   .post('/api/ventas/:id/fce-cesion', ({ params, body, user }) => orNotFound(fceSvc.registrarCesionFce(Number(params.id), body || {}, user), 'Venta no encontrada'), { status: 200 })
-  .post('/api/ventas/:id/facturar-ticket', ({ params, user }) => ticketSvc.facturarTicket(Number(params.id), user), { status: 200 })
-  .post('/api/ventas/:id/facturar', ({ params, user }) => ticketSvc.facturarVentaInterna(Number(params.id), user), { status: 200 })
+  .post('/api/ventas/:id/facturar-ticket', ({ params, body, user }) => ticketSvc.facturarTicket(Number(params.id), user, body || {}), { status: 200 })
+  .post('/api/ventas/:id/facturar', ({ params, body, user }) => ticketSvc.facturarVentaInterna(Number(params.id), user, body || {}), { status: 200 })
   .post('/api/ventas/:id/archivar', ({ params, body, user }) => {
     orNotFound(ventaSvc.archivarVenta(Number(params.id), body?.archivado !== false, user), 'Venta no encontrada');
     return { ok: true };

@@ -134,20 +134,24 @@ export function specVenta(detalle = {}, emp = {}, { formato } = {}) {
   ];
 
   if (doc.cae || doc.cai) {
+    const leyendaBase = doc.cae
+      ? (isFacturaAMonotributo(emp.condicion_iva, doc.cliente_condicion_iva, fiscal.letra)
+        ? 'RG 5003/21: El crédito fiscal discriminado en el presente comprobante, sólo podrá ser computado a efectos del Régimen de Sostenimiento e Inclusión Fiscal (Ley 27.618).'
+        : emp.afip_entorno === 'homologacion'
+          ? '[ENTORNO DE HOMOLOGACIÓN / PRUEBAS - AFIP] Sin validez tributaria.'
+          : 'Comprobante Autorizado por ARCA (Agencia de Recaudación y Control Aduanero).')
+      : 'Comprobante de resguardo manual autorizado por ARCA (RG 100 / RG 1415).';
+    // RG 1415: comprobante a consumidor final lleva la leyenda explícita.
+    const esConsumidorFinal = /consumidor final/i.test(String(doc.cliente_condicion_iva || ''));
     bloques.push({
       tipo: 'notaFiscal',
       cae: doc.cae || '',
       vtoCae: doc.cae_vencimiento || '',
       cai: doc.cai || '',
       vtoCai: doc.cai_vencimiento || '',
+      caeLabel: String(doc.autorizacion_tipo || '').toUpperCase() === 'CAEA' ? 'CAEA' : 'CAE',
       qrUrl: qrUrlVenta(doc, emp, fiscal, ptoVta, cbteNro),
-      leyenda: doc.cae
-        ? (isFacturaAMonotributo(emp.condicion_iva, doc.cliente_condicion_iva, fiscal.letra)
-          ? 'RG 5003/21: El crédito fiscal discriminado en el presente comprobante, sólo podrá ser computado a efectos del Régimen de Sostenimiento e Inclusión Fiscal (Ley 27.618).'
-          : emp.afip_entorno === 'homologacion'
-            ? '[ENTORNO DE HOMOLOGACIÓN / PRUEBAS - AFIP] Sin validez tributaria.'
-            : 'Comprobante Autorizado por ARCA (Agencia de Recaudación y Control Aduanero).')
-        : 'Comprobante de resguardo manual autorizado por ARCA (RG 100 / RG 1415).',
+      leyenda: esConsumidorFinal ? `${leyendaBase}\nA CONSUMIDOR FINAL` : leyendaBase,
     });
   } else if (isPresupuesto) {
     bloques.push({ tipo: 'texto', texto: 'Presupuesto / Borrador:\nDocumento comercial no válido como factura ni comprobante fiscal.\nPrecios, impuestos y disponibilidad sujetos a confirmación.' });
@@ -175,6 +179,7 @@ export function specVenta(detalle = {}, emp = {}, { formato } = {}) {
       subLetra: fiscal.subLetra,
       titulo,
       numero: doc.numero || '',
+      sinPuntoDeVenta: Boolean(isPresupuesto || doc.caracter === 'interno' || fiscal.letra === 'X'),
       fecha: doc.fecha,
     },
     contraparte: {

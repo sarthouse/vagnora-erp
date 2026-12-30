@@ -119,6 +119,7 @@ export function specRemito(detalle = {}, emp = {}) {
       subLetra: letra.subLetra,
       titulo: tituloRemito(doc),
       numero: doc.numero || '',
+      sinPuntoDeVenta: !letra.esFiscalOficial,
       fecha: doc.fecha,
       nroLabel: 'Remito Nro',
       extraRightLines: [

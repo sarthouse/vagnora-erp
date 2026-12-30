@@ -12,6 +12,7 @@ import * as afipSvc from '../src/modules/afip/services/afipService.js';
 import * as compRecSvc from '../src/modules/afip/services/comprobantesRecibidosService.js';
 import { createCompra } from '../src/modules/compras/services/compraService.js';
 
+const HOY = new Date().toISOString().slice(0, 10);
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
@@ -204,7 +205,7 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
       caracter: 'fiscal',
       tipo_comprobante: 'FA-A',
       punto_venta: '0001',
-      fecha: '2026-11-20',
+      fecha: HOY,
       lineas: [{ descripcion: 'Producto A', cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 }],
     });
 
@@ -213,7 +214,7 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
       caracter: 'fiscal',
       tipo_comprobante: 'FA-A',
       punto_venta: '0001',
-      fecha: '2026-11-20',
+      fecha: HOY,
       lineas: [{ descripcion: 'Producto B', cantidad: 1, precio_unitario: 500, alicuota_iva: 21 }],
     });
 
@@ -263,7 +264,7 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
         tipoComprobante: 'FA-A',
         puntoVenta: '0001',
         numero: '0001-00000042',
-        fecha: '2026-11-20',
+        fecha: HOY,
         total: 1210,
         cae: '74451234567890',
       });
@@ -309,7 +310,7 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
       caracter: 'fiscal',
       tipo_comprobante: 'FA-A',
       punto_venta: '0002',
-      fecha: '2026-12-01',
+      fecha: HOY,
       fecha_vencimiento: '2026-12-15',
       moneda: 'USD',
       tipo_cambio: 1050,
@@ -337,7 +338,7 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
       caracter: 'fiscal',
       tipo_comprobante: 'FCE-A',
       punto_venta: '0002',
-      fecha: '2026-12-01',
+      fecha: HOY,
       fecha_vencimiento: '2026-12-31',
       neto: 1000,
       alicuota_iva: 21,
@@ -352,7 +353,7 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
       caracter: 'fiscal',
       tipo_comprobante: 'FA-A',
       punto_venta: '0002',
-      fecha: '2026-12-01',
+      fecha: HOY,
       neto: 100,
       alicuota_iva: 21,
       iva_monto: 21,
@@ -364,7 +365,7 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
       caracter: 'fiscal',
       tipo_comprobante: 'FA-A',
       punto_venta: '0002',
-      fecha: '2026-12-01',
+      fecha: HOY,
       neto: 200,
       alicuota_iva: 21,
       iva_monto: 42,
@@ -492,7 +493,7 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
       tipo_comprobante: 'FA-A',
       punto_venta: '0002',
       numero: '0002-00000050',
-      fecha: '2026-12-01',
+      fecha: HOY,
       neto: 100,
       alicuota_iva: 21,
       iva_monto: 21,
@@ -507,7 +508,7 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
       tipo_comprobante: 'FA-B',
       punto_venta: '0002',
       numero: '0002-00000051',
-      fecha: '2026-12-01',
+      fecha: HOY,
       neto: 100,
       alicuota_iva: 21,
       iva_monto: 21,
@@ -527,7 +528,7 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
         comprobante_origen_id: c.assoc ? (c.code.endsWith('-C') ? vBaseMonoId : (c.cliId === cliRiId ? vBaseRiId : vBaseCfId)) : null,
         punto_venta: '0002',
         numero: c.doc,
-        fecha: '2026-12-02',
+        fecha: HOY,
         neto: 100,
         alicuota_iva: c.code.endsWith('-C') ? 0 : 21,
         iva_monto: c.code.endsWith('-C') ? 0 : 21,
@@ -596,7 +597,7 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
         tipo_comprobante: 'FA-C',
         punto_venta: '0002',
         numero: '0002-00000052',
-        fecha: '2026-12-01',
+        fecha: HOY,
         neto: 100,
         alicuota_iva: 0,
         iva_monto: 0,
@@ -678,7 +679,7 @@ test('AFIP Mis Comprobantes: vincula solo contra compra existente con mismo nume
     const contactoId = contactoSvc.createContacto({ nombre: 'Proveedor Uno SA', cuit: '20-30111222-0', es_proveedor: 1 });
     const compraId = createCompra({
       contacto_id: contactoId,
-      fecha: '2026-12-05',
+      fecha: HOY,
       numero: 'FA-A 0003-00000123',
       tipo_comprobante: 'FA-A',
       caracter: 'fiscal',
@@ -765,5 +766,127 @@ test('AFIP Mis Comprobantes: constatar sin CAE rechaza sin llamar a ARCA', async
     assert.ok(fila);
     await assert.rejects(() => compRecSvc.constatarComprobanteRecibido(fila.id), /CAE/);
     await assert.rejects(() => compRecSvc.constatarComprobanteRecibido(999999), /no encontrado/);
+  });
+});
+
+test('ARCA WSFEv1: ventana de fecha, umbral CF y recuperación FECompConsultar', async () => {
+  await withIsolatedDb(async () => {
+    const { certPem, privateKeyPem } = createTestCertAndKey();
+    const expFuture = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+    const cachedTa = JSON.stringify({ entorno: 'homologacion', token: 'TOK', sign: 'SIG', expirationTime: expFuture });
+    empresaRepo.update(1, {
+      cuit: '30-71234567-1', condicion_iva: 'Responsable Inscripto', afip_entorno: 'homologacion',
+      afip_crt: certPem, afip_private_key: privateKeyPem,
+      afip_ta_wsfe: cachedTa, afip_ta_wsfex: cachedTa, afip_ta_wscdc: cachedTa,
+    });
+    const pv = puntoVentaRepo.query().where('numero', 1).get();
+    if (pv) puntoVentaRepo.update(pv.id, { es_electronica: 1, activo: 1, es_caea: 1 });
+    else puntoVentaRepo.create({ numero: 1, nombre: 'PV 0001', es_electronica: 1, es_caea: 1, activo: 1 });
+
+    const cliRi = contactoSvc.createContacto({ nombre: 'Cliente Fiscal SA', tipo_documento: 'CUIT', cuit: '30-70999888-5', condicion_iva: 'Responsable Inscripto', es_cliente: 1 });
+    const cliCf = contactoSvc.createContacto({ nombre: 'Consumidor Final', condicion_iva: 'Consumidor Final', es_cliente: 1 });
+    const haceDias = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+
+    const vVieja = ventaSvc.createVenta({ contacto_id: cliRi, caracter: 'fiscal', tipo_comprobante: 'FA-A', punto_venta: '0001', fecha: haceDias(6), lineas: [{ descripcion: 'Vieja', cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 }] });
+    const vCf = ventaSvc.createVenta({ contacto_id: cliCf, caracter: 'fiscal', tipo_comprobante: 'FA-B', punto_venta: '0001', fecha: HOY, lineas: [{ descripcion: 'Cara', cantidad: 1, precio_unitario: 10000000, alicuota_iva: 21 }] });
+    const vRec = ventaSvc.createVenta({ contacto_id: cliRi, caracter: 'fiscal', tipo_comprobante: 'FA-A', punto_venta: '0001', fecha: HOY, lineas: [{ descripcion: 'Recuperable', cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 }] });
+
+    let caeSolicitado = false;
+    afipSvc.setSoapFetchForTests(async (url, opts) => {
+      const body = String(opts?.body || '');
+      if (body.includes('FECompUltimoAutorizado')) {
+        return makeSoapResponse('<soap:Envelope><soap:Body><FECompUltimoAutorizadoResponse><FECompUltimoAutorizadoResult><CbteNro>41</CbteNro></FECompUltimoAutorizadoResult></FECompUltimoAutorizadoResponse></soap:Body></soap:Envelope>');
+      }
+      if (body.includes('FECompConsultar')) {
+        const fch = HOY.replace(/-/g, '');
+        return makeSoapResponse(`<soap:Envelope><soap:Body><FECompConsultarResponse><FECompConsultarResult><FeCompResp><Resultado>A</Resultado><CbteFch>${fch}</CbteFch><ImpTotal>1210.00</ImpTotal><CAE>74451234567891</CAE><CAEFchVto>20270110</CAEFchVto></FeCompResp></FECompConsultarResult></FECompConsultarResponse></soap:Body></soap:Envelope>`);
+      }
+      if (body.includes('FECAESolicitar')) {
+        caeSolicitado = true;
+        throw new Error('Error de red comunicándose con AFIP: timeout de 25 s');
+      }
+      throw new Error(`Fetch inesperado: ${url}`);
+    });
+
+    try {
+      await assert.rejects(() => afipSvc.emitirFacturaAfip(vVieja), /ventana de ARCA|5 días corridos/);
+      assert.equal(caeSolicitado, false, 'la ventana se valida antes de pedir el CAE');
+
+      await assert.rejects(() => afipSvc.emitirFacturaAfip(vCf), /consumidor final|identificado/);
+
+      const res = await afipSvc.emitirFacturaAfip(vRec);
+      assert.equal(res.cae, '74451234567891');
+      assert.equal(res.recuperado_cae, true);
+      assert.equal(ventaRepo.findById(vRec).cae, '74451234567891');
+    } finally {
+      afipSvc.setSoapFetchForTests(null);
+    }
+  });
+});
+
+test('ARCA WSFEX + CAEA: exportación de servicios y contingencia offline', async () => {
+  await withIsolatedDb(async () => {
+    const { certPem, privateKeyPem } = createTestCertAndKey();
+    const expFuture = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+    const cachedTa = JSON.stringify({ entorno: 'homologacion', token: 'TOK', sign: 'SIG', expirationTime: expFuture });
+    empresaRepo.update(1, {
+      cuit: '30-71234567-1', condicion_iva: 'Responsable Inscripto', afip_entorno: 'homologacion',
+      afip_crt: certPem, afip_private_key: privateKeyPem,
+      afip_ta_wsfe: cachedTa, afip_ta_wsfex: cachedTa,
+      features_json: JSON.stringify({ 'afip.caea_contingencia': true }),
+    });
+    const pv = puntoVentaRepo.query().where('numero', 1).get();
+    if (pv) puntoVentaRepo.update(pv.id, { es_electronica: 1, activo: 1, es_caea: 1 });
+    else puntoVentaRepo.create({ numero: 1, nombre: 'PV 0001', es_electronica: 1, es_caea: 1, activo: 1 });
+
+    const cli = contactoSvc.createContacto({ nombre: 'Cliente Exterior LLC', tipo_documento: 'CUIT', cuit: '30-70999888-5', condicion_iva: 'Cliente del Exterior', es_cliente: 1 });
+    const vExp = ventaSvc.createVenta({
+      contacto_id: cli, caracter: 'fiscal', tipo_comprobante: 'FA-E', punto_venta: '0001', fecha: HOY,
+      exp_tipo: 2, afip_fch_pago: HOY, exp_pais_destino: '12345678901',
+      lineas: [{ descripcion: 'Servicio exportado', cantidad: 1, precio_unitario: 1000, alicuota_iva: 0 }],
+    });
+    const vCaea = ventaSvc.createVenta({
+      contacto_id: cli, caracter: 'fiscal', tipo_comprobante: 'FA-B', punto_venta: '0001', fecha: HOY,
+      lineas: [{ descripcion: 'Contingencia', cantidad: 1, precio_unitario: 100, alicuota_iva: 21 }],
+    });
+
+    afipSvc.setSoapFetchForTests(async (url, opts) => {
+      const body = String(opts?.body || '');
+      if (body.includes('FEXGetLast_CMP')) {
+        return makeSoapResponse('<soap:Envelope><soap:Body><FEXGetLast_CMPResponse><FEXGetLast_CMPResult><FEXResult_LastCMP><Cbte_nro>7</Cbte_nro></FEXResult_LastCMP></FEXGetLast_CMPResult></FEXGetLast_CMPResponse></soap:Body></soap:Envelope>');
+      }
+      if (body.includes('FEXAuthorize')) {
+        assert.ok(body.includes('<ar:Fecha_pago>'), 'WSFEX lleva Fecha_pago');
+        return makeSoapResponse('<soap:Envelope><soap:Body><FEXAuthorizeResponse><FEXAuthorizeResult><FEXResultAuth><Cbte_nro>8</Cbte_nro><Cae>74451234567892</Cae><Fch_venc_Cae>20270110</Fch_venc_Cae><Resultado>A</Resultado></FEXResultAuth></FEXAuthorizeResult></FEXAuthorizeResponse></soap:Body></soap:Envelope>');
+      }
+      if (body.includes('FECAEASolicitar')) {
+        const per = afipSvc.periodoCaeaParaFecha(HOY);
+        return makeSoapResponse(`<soap:Envelope><soap:Body><FECAEASolicitarResponse><FECAEASolicitarResult><CAEA>80001234567890</CAEA><FchVigDesde>${per.desde.replace(/-/g, '')}</FchVigDesde><FchVigHasta>${per.hasta.replace(/-/g, '')}</FchVigHasta><FchTopeInf>${per.topeInforme.replace(/-/g, '')}</FchTopeInf></FECAEASolicitarResult></FECAEASolicitarResponse></soap:Body></soap:Envelope>`);
+      }
+      if (body.includes('FECAEARegInformativo')) {
+        return makeSoapResponse('<soap:Envelope><soap:Body><FECAEARegInformativoResponse><FECAEARegInformativoResult><FeCabResp><Resultado>A</Resultado></FeCabResp><FeDetResp><FECAEADetResponse><Resultado>A</Resultado></FECAEADetResponse></FeDetResp></FECAEARegInformativoResult></FECAEARegInformativoResponse></soap:Body></soap:Envelope>');
+      }
+      throw new Error(`Fetch inesperado: ${url}`);
+    });
+
+    try {
+      const resExp = await afipSvc.emitirFacturaAfip(vExp);
+      assert.equal(resExp.cae, '74451234567892');
+      assert.equal(resExp.cbte_nro, 8);
+      assert.equal(ventaRepo.findById(vExp).cae, '74451234567892');
+
+      const per = await afipSvc.solicitarCaea({});
+      assert.equal(per.caea, '80001234567890');
+      const resCaea = await afipSvc.emitirVentaConCaea(vCaea);
+      assert.equal(resCaea.autorizacion_tipo, 'CAEA');
+      assert.equal(ventaRepo.findById(vCaea).autorizacion_tipo, 'CAEA');
+
+      const inf = await afipSvc.informarCaeaPeriodo(per.id);
+      assert.equal(inf.informados, 1);
+      assert.equal(inf.errores.length, 0);
+      assert.equal(ventaRepo.findById(vCaea).caea_informado, 1);
+    } finally {
+      afipSvc.setSoapFetchForTests(null);
+    }
   });
 });

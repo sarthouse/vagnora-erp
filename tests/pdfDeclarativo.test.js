@@ -525,3 +525,85 @@ test('Declarativo: ninguna tabla supera el ancho útil de la página', () => {
   assert.equal(fuera.length, 0, `textos fuera de página: ${fuera.map(x => x.text).join(' | ')}`);
   assert.ok(textos.some(x => x.text === 'Saldo'), 'columna Saldo visible adentro de la hoja');
 });
+
+test('Sin PV en internos, detalle en OP, ancho pleno y rótulo envuelto', () => {
+  const sinPv = (textos, codigo, que) => {
+    const all = textos.map(x => x.text).join(' | ');
+    assert.ok(!all.includes('Punto de Venta'), `${que}: sin rótulo de punto de venta`);
+    assert.ok(!all.includes('Comp. Nro'), `${que}: sin rótulo Comp. Nro`);
+    assert.ok(textos.some(x => x.text.includes(codigo)), `${que}: aparece el número ${codigo}`);
+  };
+
+  const ord = extraerTextos(renderDocument(specOrdenProduccion({
+    orden: { id: 5, codigo: 'OP-2026-000123', estado: 'En Proceso', plantilla_nombre: 'Base M324', fecha_inicio: '2026-12-15', fecha_objetivo: '2026-12-22', cantidad: 20 },
+    lineas: [{ codigo: 'SKU-36', producto_nombre: 'Base M324', combinacion_json: '{"talle":"36"}', cantidad: 20 }],
+    etapas: [{ orden_num: 1, nombre: 'Corte', taller_nombre: 'Taller Norte', fecha_inicio_est: '2026-12-15', fecha_fin_est: '2026-12-17', cantidad_completada: 0, estado: 'Pendiente' }],
+    insumosPorEtapa: [],
+    estadoActual: 'En Proceso',
+  }, EMP), EMP));
+  const hayO = (t) => ord.some(x => x.text.includes(t));
+  assert.ok(hayO('DETALLE DE LA ORDEN'), 'la OP trae detalle del producto a fabricar');
+  assert.ok(hayO('SKU-36'), 'detalle de OP con código');
+  assert.ok(hayO('Base M324'), 'detalle de OP con producto');
+  sinPv(ord, 'OP-2026-000123', 'orden de producción');
+
+  const ped = extraerTextos(renderDocument(specPedido({
+    pedido: { id: 9, codigo: 'REQ-2026-000042', fecha: '2026-12-15', estado: 'Confirmado', contacto_nombre: 'Taller Sur' },
+    lineas: [{ producto_id: 55, sku: 'BASE-36', producto_nombre: 'Base M324', cantidad: 20 }],
+    pendiente: { lineas: [{ producto_id: 55, pendiente: 20 }] },
+    snapshot: [],
+    estadoActual: 'Confirmado',
+  }, EMP), EMP));
+  sinPv(ped, 'REQ-2026-000042', 'requerimiento');
+  const cantReq = ped.filter(x => x.text === '20');
+  assert.ok(cantReq.some(x => x.x > 480), `detalle del requerimiento usa el ancho pleno (cantidades a la derecha): ${cantReq.map(x => Math.round(x.x)).join(',')}`);
+
+  const oc = extraerTextos(renderDocument(specOrdenCompra({
+    orden: { numero: 'OC-2026-000007', fecha: '2026-12-15', estado: 'Pendiente', proveedor_nombre: 'Curtiembre SA' },
+    lineas: [{ codigo: 'CUERO-1', descripcion: 'Cuero vacuno', cantidad: 10, udm: 'pares', precio_unitario: 1000, subtotal: 10000 }],
+  }, EMP), EMP));
+  sinPv(oc, 'OC-2026-000007', 'orden de compra');
+
+  const pres = extraerTextos(renderDocument(specPresupuesto({
+    id: 7, titulo: 'Presupuesto cuero', fecha: '2026-12-15', estado: 'Confirmado', total_pares: 20, total_monto: 1000,
+    items: [{ codigo: 'CUERO-1', nombre: 'Cuero vacuno', categoria: 'Cuero', proveedor_nombre: 'Curtiembre SA', precio_unitario: 100, cantidad_a_comprar: 10, subtotal: 1000 }],
+  }, EMP), EMP));
+  sinPv(pres, '#7', 'presupuesto técnico');
+
+  const ventaBase = {
+    venta: {
+      id: 22, numero: 'FX 0001-00000022', fecha: '2026-12-15', estado: 'Confirmada',
+      cliente_nombre: 'Consumidor Final', cliente_razon_social: 'Consumidor Final',
+      cliente_cuit: '20-00000000-1', cliente_condicion_iva: 'Monotributo',
+      neto: 300000, iva_monto: 0, otros_impuestos_monto: 0, total: 300000,
+    },
+    lineas: [{ codigo: 'SKU-1', descripcion: 'Base M324', lote: '', cantidad: 20, udm: 'pares', precio_unitario: 15000, subtotal: 300000 }],
+    impuestos: [],
+    estadoActual: 'Confirmada',
+  };
+  const interna = extraerTextos(renderDocument(specVenta({
+    ...ventaBase,
+    venta: { ...ventaBase.venta, tipo_comprobante: 'INT', caracter: 'interno' },
+  }, EMP), EMP));
+  sinPv(interna, 'FX 0001-00000022', 'venta interna X');
+  const fiscal = extraerTextos(renderDocument(specVenta({
+    ...ventaBase,
+    venta: { ...ventaBase.venta, tipo_comprobante: 'FA-A', caracter: 'fiscal', numero: 'FA 0002-00000031', cae: '74612345678901', cae_vencimiento: '2026-12-25' },
+  }, EMP), EMP));
+  assert.ok(fiscal.some(x => x.text.includes('Punto de Venta: 0002')), 'la factura fiscal conserva su punto de venta');
+
+  const specEnvuelto = specBase({
+    bloques: [{
+      tipo: 'tabla',
+      columnas: [
+        { clave: 'a', label: 'Cant. Requerida Total', ancho: 18 },
+        { clave: 'b', label: 'Otro', ancho: 200 },
+      ],
+      filas: [{ a: 1, b: 2 }],
+    }],
+  });
+  specEnvuelto.encabezado.numero = 'STK-00001';
+  const envuelto = extraerTextos(renderDocument(specEnvuelto, EMP));
+  sinPv(envuelto, 'STK-00001', 'documento sin patrón PV');
+  assert.ok(envuelto.some(x => x.text.startsWith('Requerid')), 'rótulo largo envuelto en vez de cortado');
+});

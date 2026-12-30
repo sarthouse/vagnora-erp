@@ -5,19 +5,21 @@ import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { mountViewSchema, createModal, renderGanttChart, showConfirmModal, showFormModal, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs } from '../../../lib/customFieldsHelper.js';
+import { copiarFilasComoImagen } from '../../../lib/engine/sheetExport.js';
 
 export async function renderOrdenDetalleView({ id }) {
   const root = document.getElementById('app-view');
-  const [detail, talleres, operaciones, compras, planCuentas, ordenCfDefs, empleados, selloOrden] = await Promise.all([
+  const [detail, talleresResp, operaciones, compras, planCuentas, ordenCfDefs, empleados, selloOrden] = await Promise.all([
     api(`/api/ordenes/${id}`),
-    api(`/api/mrp/ordenes/${id}/sello`).catch(() => null),
-    api('/api/contactos?es_taller=1'),
+    api('/api/contactos?es_taller=1').catch(() => []),
     api('/api/operaciones-stock').catch(() => []),
     api('/api/compras').catch(() => []),
     api('/api/tesoreria/plan-cuentas').catch(() => []),
     fetchCustomFieldDefs('ordenes_produccion'),
     api('/api/nomina/empleados').catch(() => []),
+    api(`/api/mrp/ordenes/${id}/sello`).catch(() => null),
   ]);
+  const talleres = Array.isArray(talleresResp) ? talleresResp : (talleresResp?.items || talleresResp?.rows || []);
 
   const { orden, lineas, etapas, insumos, movimientos } = detail;
   const opsOrden = (operaciones || []).filter(o => o.referencia_tipo === 'orden' && Number(o.referencia_id) === Number(id));
@@ -333,9 +335,58 @@ export async function renderOrdenDetalleView({ id }) {
         columns: cantCols,
       });
 
+      const filasCopiarInsumos = (sel) => sel.map((c) => [
+        String(c.producto_nombre || '').replace(/[\t\r\n]+/g, ' '),
+        `${fmtNum(c.cantidad_requerida)} ${c.udm || ''}`.trim().replace(/[\t\r\n]+/g, ' '),
+        String(c.proveedor_nombre || '-').replace(/[\t\r\n]+/g, ' '),
+        c.producto_tipo === 'servicio' ? '-' : `${fmtNum(c.stock_actual)} ${c.udm || ''}`.trim(),
+      ]);
+
       renderDataTable(container.querySelector('#orden-insumos-table'), {
         rows: insumos || [],
-        selectable: false,
+        selectable: true,
+        copyActions: { text: true, image: true, title: `Orden ${orden.codigo || `#${id}`} — Insumos` },
+        exportFilename: `orden_${orden.codigo || id}_insumos.csv`,
+        bulkActions: [{
+          id: 'copiar-seleccion',
+          label: 'Copiar selección',
+          onClick: async (sel) => {
+            if (!sel.length) return;
+            const texto = [
+              'Producto / Insumo\tRequerido\tProveedor\tStock actual',
+              ...filasCopiarInsumos(sel).map((r) => r.join('\t')),
+            ].join('\n');
+            let copiado = false;
+            try {
+              await navigator.clipboard.writeText(texto);
+              copiado = true;
+            } catch {
+              const ta = document.createElement('textarea');
+              ta.value = texto;
+              document.body.appendChild(ta);
+              ta.select();
+              copiado = Boolean(document.execCommand?.('copy'));
+              ta.remove();
+            }
+            toast(copiado ? `${sel.length} línea(s) copiada(s)` : 'No se pudo copiar al portapapeles', !copiado);
+          },
+        }, {
+          id: 'copiar-seleccion-imagen',
+          label: 'Copiar imagen',
+          onClick: async (sel) => {
+            if (!sel.length) return;
+            const copiado = await copiarFilasComoImagen({
+              headers: ['Producto / Insumo', 'Requerido', 'Proveedor', 'Stock actual'],
+              rows: filasCopiarInsumos(sel),
+              aligns: ['left', 'right', 'left', 'right'],
+              colWidths: [360, 150, 190, 150],
+              title: `Orden ${orden.codigo || `#${id}`} — Insumos`,
+              subtitle: `${sel.length} línea(s) seleccionada(s)`,
+              filename: `orden_${orden.codigo || id}_insumos.png`,
+            });
+            toast(copiado ? `${sel.length} línea(s) copiada(s) como imagen` : 'Imagen descargada (el portapapeles no aceptó la copia)', !copiado);
+          },
+        }],
         paginate: false,
         emptyText: 'No hay insumos asociados a la receta de esta orden.',
         columns: [

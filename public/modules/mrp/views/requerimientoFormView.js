@@ -31,6 +31,9 @@ export async function renderRequerimientoFormView({ id: idParam } = {}) {
     observaciones: '',
   };
 
+  // Fuera de borrador el requerimiento está congelado: solo observaciones.
+  const soloLecturaObs = isEdit && requerimiento.estado !== ESTADOS_REQUERIMIENTO.BORRADOR;
+
   const existingQtyMap = new Map(
     (detail?.lineas || []).map(l => [Number(l.producto_id), Number(l.cantidad || 0)])
   );
@@ -53,7 +56,7 @@ export async function renderRequerimientoFormView({ id: idParam } = {}) {
     const cleanupBase = mountDetailView(root, {
       breadcrumb: { label: isEdit ? 'Volver al requerimiento' : 'Volver a requerimientos', href: isEdit ? `/requerimientos/${id}` : '/requerimientos' },
       title: isEdit ? `Editar requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`}` : 'Nuevo requerimiento de producción',
-      subtitle: isEdit ? 'Editá cantidades, fechas o estado.' : 'Al registrar el requerimiento se guarda la lista de insumos de la receta.',
+      subtitle: isEdit ? (soloLecturaObs ? 'Confirmado o en producción: solo podés editar las observaciones.' : 'Editá cantidades, fechas o estado.') : 'Al registrar el requerimiento se guarda la lista de insumos de la receta.',
       badge: { text: requerimiento.estado || ESTADOS_REQUERIMIENTO.BORRADOR, className: 'badge-muted' },
       steps: [
         { key: ESTADOS_REQUERIMIENTO.BORRADOR, label: ESTADOS_REQUERIMIENTO.BORRADOR },
@@ -208,7 +211,7 @@ export async function renderRequerimientoFormView({ id: idParam } = {}) {
             step: 1,
             stepper: true,
             align: 'right',
-            editable: true,
+            editable: !soloLecturaObs,
             parse: (val) => Math.max(0, Number(val) || 0),
             render: (row) => fmtNum(row.cantidad ?? 0),
           },
@@ -255,6 +258,15 @@ export async function renderRequerimientoFormView({ id: idParam } = {}) {
       render();
     });
 
+    if (soloLecturaObs) {
+      formEl?.querySelectorAll('input, select, textarea').forEach((el) => {
+        if (el.name !== 'observaciones') el.disabled = true;
+      });
+      formEl?.querySelectorAll('button').forEach((btn) => {
+        if (btn.type !== 'submit' && btn.id !== 'req-cancelar') btn.disabled = true;
+      });
+    }
+
     root.querySelector('#form-requerimiento').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -262,17 +274,19 @@ export async function renderRequerimientoFormView({ id: idParam } = {}) {
         .map(r => ({ producto_id: Number(r.producto_id), cantidad: Number(r.cantidad) || 0 }))
         .filter(l => l.cantidad > 0);
 
-      const payload = {
-        plantilla_id: Number(fd.get('plantilla_id')),
-        contacto_id: fd.get('contacto_id') ? Number(fd.get('contacto_id')) : null,
-        fecha: fd.get('fecha'),
-        fecha_est: fd.get('fecha_est') || null,
-        estado: requerimiento.estado || ESTADOS_REQUERIMIENTO.BORRADOR,
-        taller_id: fd.get('taller_id') ? Number(fd.get('taller_id')) : null,
-        observaciones: fd.get('observaciones') || '',
-        lineas,
-      };
-      if (fd.get('receta_id')) payload.receta_id = Number(fd.get('receta_id'));
+      const payload = soloLecturaObs
+        ? { observaciones: fd.get('observaciones') || '' }
+        : {
+            plantilla_id: Number(fd.get('plantilla_id')),
+            contacto_id: fd.get('contacto_id') ? Number(fd.get('contacto_id')) : null,
+            fecha: fd.get('fecha'),
+            fecha_est: fd.get('fecha_est') || null,
+            estado: requerimiento.estado || ESTADOS_REQUERIMIENTO.BORRADOR,
+            taller_id: fd.get('taller_id') ? Number(fd.get('taller_id')) : null,
+            observaciones: fd.get('observaciones') || '',
+            lineas,
+          };
+      if (!soloLecturaObs && fd.get('receta_id')) payload.receta_id = Number(fd.get('receta_id'));
 
       try {
         if (isEdit) {

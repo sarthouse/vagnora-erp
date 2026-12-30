@@ -103,7 +103,7 @@ export async function run(ctx) {
     'inventario/views/conteoCiclicoView.js inventario/views/edicionMasivaView.js inventario/views/flujoStockView.js inventario/views/inventarioView.js inventario/views/kardexView.js ' +
     'inventario/views/plantillasView.js inventario/views/rutasStockView.js inventario/views/trazabilidadView.js legal/views/legalView.js ' +
     'mensajes/views/mensajesView.js mercadolibre/views/meliView.js mercadopago/views/mpView.js mrp/views/costosConsolidadosView.js ' +
-    'mrp/views/cronogramaView.js mrp/views/etapasView.js mrp/views/pendientesView.js mrp/views/tallerPortalView.js proyectos/views/archivosView.js ' +
+    'mrp/views/cronogramaView.js mrp/views/seguimientoProduccionView.js mrp/views/etapasView.js mrp/views/pendientesView.js mrp/views/tallerPortalView.js proyectos/views/archivosView.js ' +
     'proyectos/views/calendarioView.js proyectos/views/contratosView.js proyectos/views/documentosView.js proyectos/views/expedientesView.js ' +
     'proyectos/views/hojasView.js proyectos/views/proyectosView.js proyectos/views/tableroPersonalizadoView.js proyectos/views/tareasView.js ' +
     'rrhh/views/artView.js rrhh/views/nominaView.js rrhh/views/reclutamientoView.js tesoreria/views/chequesView.js ' +

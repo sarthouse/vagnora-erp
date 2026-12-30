@@ -64,7 +64,7 @@ test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para
     const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo test', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
     const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
     const modProd = prodSvc.listProductos({ plantilla_id: modPltId })[0];
-    productoRepo.update(modProd.id, { sku: 'MOD-40' });
+    productoRepo.update(modProd.id, { sku: 'MOD-40', combinacion_json: JSON.stringify({ Talle: '40' }) });
 
     const recId = recetaSvc.createReceta({ plantilla_id: modPltId, nombre: 'Receta test', activa: true });
     recetaSvc.addRecetaLinea(recId, { producto_id: insumoProd.id, coeficiente: 2, udm_receta: 'unidades' });
@@ -82,6 +82,7 @@ test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para
     assert.equal(det.snapshot.length, 1);
     assert.equal(det.snapshot[0].sku, 'CUERO-01', 'el snapshot guardó el SKU del insumo');
     assert.equal(Number(det.snapshot[0].cantidad_requerida), 6, '3 pares x coeficiente 2');
+    assert.equal(det.pendiente.lineas[0].combinacion, '40', 'el pendiente expone el valor de atributo de la variante');
 
     // Snapshot viejo sin sku: el detalle lo completa desde el producto actual.
     insumoRepo.update(det.snapshot[0].id, { sku: '' });
@@ -145,6 +146,42 @@ test('Snapshot por etapa: mismo insumo en dos etapas genera dos filas ordenadas 
     assert.equal(det.snapshot[1].etapa_nombre, 'Armado');
     assert.equal(Number(det.snapshot[1].cantidad_requerida), 3, '3 pares x coeficiente 1 en Armado');
     assert.equal(Number(det.snapshot[1].receta_etapa_id), Number(armadoId));
+  });
+});
+
+test('Curva: taller por defecto y fecha estimada se propagan al generar requerimientos', async () => {
+  await withIsolatedDb(async () => {
+    const contactoRepoLocal = new BaseRepository({ model: MODELS.contactos });
+    const tallerId = contactoRepoLocal.create({ nombre: 'Taller Curva SA', es_taller: 1 });
+    const clienteId = contactoRepoLocal.create({ nombre: 'Cliente Curva', es_cliente: 1 });
+
+    const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Curva', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
+    const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
+    const modProd = prodSvc.listProductos({ plantilla_id: modPltId })[0];
+
+    const presupuestoId = new BaseRepository({ model: MODELS.presupuestos }).create({
+      titulo: 'Presupuesto curva', fecha: '2026-12-01', estado: 'Confirmado',
+    });
+    new BaseRepository({ model: MODELS.presupuesto_lineas }).create({
+      presupuesto_id: presupuestoId, producto_id: modProd.id, cantidad: 12,
+    });
+
+    const antes = reqSvc.listRequerimientos().length;
+    assert.throws(
+      () => reqSvc.createRequerimientosFromCurva({ presupuesto_id: presupuestoId, taller_id: clienteId }),
+      /taller/i,
+      'un contacto que no es taller se rechaza antes de crear nada',
+    );
+    assert.equal(reqSvc.listRequerimientos().length, antes);
+
+    const created = reqSvc.createRequerimientosFromCurva({
+      presupuesto_id: presupuestoId, taller_id: tallerId, fecha_est: '2027-02-01',
+    });
+    assert.equal(created.length, 1);
+    assert.match(created[0].codigo, /^REQ-\d{4}-\d{6}$/);
+    const det = reqSvc.getRequerimientoDetalle(created[0].id);
+    assert.equal(Number(det.requerimiento.taller_id), Number(tallerId), 'el taller por defecto llega al requerimiento');
+    assert.equal(det.requerimiento.fecha_est, '2027-02-01');
   });
 });
 

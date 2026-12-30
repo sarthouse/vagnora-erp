@@ -1,6 +1,6 @@
 import { defaultVentaService } from './ventaService.js';
 import * as afipService from '../../afip/services/afipService.js';
-import { resolveLetraFiscal } from '../../afip/services/fiscalRules.js';
+import { resolveLetraFiscal, mensajeVentanaFechaArca } from '../../afip/services/fiscalRules.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { ESTADOS_VENTA, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
 import { domainBus } from '../../../core/eventBus.js';
@@ -38,15 +38,15 @@ export class TicketFacturacionService {
     this.ventaSvc.ventaRepo.update(Number(ticketId), { pendiente_factura: pendiente ? 1 : 0 });
   }
 
-  async facturarTicket(ticketId, user = null) {
-    return this._facturarInterna(ticketId, user, { esTicket: true, desglosarIva: false });
+  async facturarTicket(ticketId, user = null, opts = {}) {
+    return this._facturarInterna(ticketId, user, { esTicket: true, desglosarIva: false, ...opts });
   }
 
-  async facturarVentaInterna(ventaId, user = null) {
-    return this._facturarInterna(ventaId, user, { esTicket: false, desglosarIva: true });
+  async facturarVentaInterna(ventaId, user = null, opts = {}) {
+    return this._facturarInterna(ventaId, user, { esTicket: false, desglosarIva: true, ...opts });
   }
 
-  async _facturarInterna(origenId, user = null, { esTicket = false, desglosarIva = false } = {}) {
+  async _facturarInterna(origenId, user = null, { esTicket = false, desglosarIva = false, modoFecha = null, modo_fecha = null, fecha = null } = {}) {
     const det = this.ventaSvc.getVentaById(Number(origenId));
     if (!det) throw new Error(esTicket ? 'Ticket no encontrado' : 'Venta no encontrada');
     const tk = det.venta;
@@ -58,6 +58,29 @@ export class TicketFacturacionService {
     if (!esTicket && tk.clase_documento && tk.clase_documento !== CLASES_DOCUMENTO.FACTURA) {
       throw new Error('Solo se pueden facturar ventas internas de factura (no notas de crédito/débito).');
     }
+
+    // Fecha de emisión de la fiscal: hoy (default histórico), la original de
+    // la venta interna o una elegida. Es la fecha que va como CbteFch a ARCA.
+    const hoy = new Date().toISOString().slice(0, 10);
+    const modo = String(modoFecha || modo_fecha || 'hoy');
+    let fechaFiscal = hoy;
+    if (modo === 'original') {
+      fechaFiscal = String(tk.fecha || '').slice(0, 10) || hoy;
+    } else if (modo === 'elegida') {
+      const elegida = String(fecha || '').slice(0, 10);
+      const [ay, am, ad] = elegida.split('-').map(Number);
+      const real = ay && am >= 1 && am <= 12 && ad >= 1 && ad <= 31
+        && new Date(Date.UTC(ay, am - 1, ad)).toISOString().slice(0, 10) === elegida;
+      if (!real) throw new Error('La fecha elegida para facturar no es válida.');
+      if (elegida > hoy) throw new Error('La fecha elegida para facturar no puede ser futura.');
+      fechaFiscal = elegida;
+    } else if (modo !== 'hoy') {
+      throw new Error(`Modo de fecha de facturación no válido: ${modo}.`);
+    }
+    // La ventana ARCA bloquea antes de crear la fiscal (no al pedir el CAE):
+    // concepto 1 hasta 5 días corridos, servicios hasta 10.
+    const ventanaMsg = mensajeVentanaFechaArca({ fecha: fechaFiscal, concepto: tk.afip_concepto || 1 });
+    if (ventanaMsg) throw new Error(ventanaMsg);
 
     this.afipSvc.assertAfipEntornoConfigurado();
 
@@ -72,7 +95,7 @@ export class TicketFacturacionService {
       clase_documento: CLASES_DOCUMENTO.FACTURA,
       tipo_comprobante: `FA-${letra}`,
       punto_venta: tk.punto_venta || undefined,
-      fecha: new Date().toISOString().slice(0, 10),
+      fecha: fechaFiscal,
       estado: ESTADOS_VENTA.BORRADOR,
       ubicacion_id: tk.ubicacion_id || undefined,
       moneda: tk.moneda,
@@ -131,5 +154,5 @@ export class TicketFacturacionService {
 
 export const defaultTicketFacturacionService = new TicketFacturacionService();
 export const listTicketsPendientesFactura = (...a) => defaultTicketFacturacionService.listPendientes(...a);
-export const facturarTicket = (...a) => defaultTicketFacturacionService.facturarTicket(...a);
-export const facturarVentaInterna = (...a) => defaultTicketFacturacionService.facturarVentaInterna(...a);
+export const facturarTicket = (ticketId, user = null, opts = {}) => defaultTicketFacturacionService.facturarTicket(ticketId, user, opts);
+export const facturarVentaInterna = (ventaId, user = null, opts = {}) => defaultTicketFacturacionService.facturarVentaInterna(ventaId, user, opts);

@@ -3,6 +3,11 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). La numeración citada es la vigente al momento de cada cierre (renumerado el 2026-12-12, el 2026-12-22 y el 2026-12-28 al retirar ítems cerrados).
 
+## 2026-12-29 - Circuito requerimiento→orden cerrado: aviso al taller y generación desde la curva
+
+- ✅ **Aviso al taller al asignar/reasignar:** nuevo evento `orden.etapa_taller_asignada` (catálogo de webhooks, por lo que queda suscribible por tópicos de Conversaciones y Slack) con el enlace al portal del taller reutilizando el token vigente de la etapa; emitido al crear la orden (deduplicado por taller) y al reasignar en una etapa. El correo al taller va por binding opt-in evento↔plantilla (destinatario `contacto_entidad` = taller, variables `orden`/`etapa`/`taller`/`link_portal`), encolado como el resto de envíos automáticos. Verificado en `tests/ordenesCompra.test.js` y `tests/mailBindings.test.js`.
+- ✅ **Generación desde la curva con taller y fecha:** `createRequerimientosFromCurva` acepta `taller_id` por defecto (validado como taller antes de crear el primero) y `fecha_est`, aplicados a cada requerimiento generado; la ficha del Presupuesto suma el botón «Generar requerimientos» con modal de fecha, fecha estimada y taller. La propagación taller/fecha desde presupuesto quedó alineada con el alta manual.
+
 ## 2026-12-28 - SMS transaccional núcleo y reportes a medida (cierres ya implementados)
 
 - ✅ **SMS transaccional (núcleo):** `enviarSms`/`encolarSms` sobre el adaptador Twilio existente con normalización E.164 de teléfonos, cola `sms_salientes` en el worker con reintentos solo ante error de red/5xx (401/403 cortan) e idempotencia por evento+referencia+teléfono, y bindings opt-in de venta confirmada/entregada y pago de Mercado Pago en revisión (`tests/smsTransaccional.test.js`). El binding de vencimientos ya quedó registrado el 2026-12-26; el MMS sigue descartado (el adjunto rico va por WhatsApp o por link al portal en el cuerpo del SMS).

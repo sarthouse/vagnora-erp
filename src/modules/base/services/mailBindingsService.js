@@ -9,6 +9,7 @@ const log = createLogger('mail-bindings');
 export const MAIL_BINDING_EVENTS = Object.freeze([
   'venta.confirmada',
   'crm.oportunidad_ganada',
+  'orden.etapa_taller_asignada',
   'orden.etapa_terminada',
   'suscripcion.ciclo_generado',
   'caso.cerrado',
@@ -141,7 +142,7 @@ export class MailBindingsService {
   _resolverContactoEntidad(evento, payload) {
     if (evento === 'venta.confirmada') return payload?.venta?.contacto_id || null;
     if (evento === 'crm.oportunidad_ganada') return payload?.oportunidad?.contacto_id || null;
-    if (evento === 'orden.etapa_terminada') return payload?.etapa?.taller_id || null;
+    if (evento === 'orden.etapa_terminada' || evento === 'orden.etapa_taller_asignada') return payload?.etapa?.taller_id || payload?.taller_id || null;
     if (evento === 'suscripcion.ciclo_generado') return payload?.contacto_id || null;
     if (evento === 'caso.cerrado') return payload?.caso?.contacto_id || payload?.contacto_id || null;
     return null;
@@ -206,7 +207,7 @@ export class MailBindingsService {
         link_pago: payload?.link_pago || '',
       };
     }
-    if (evento === 'orden.etapa_terminada') {
+    if (evento === 'orden.etapa_terminada' || evento === 'orden.etapa_taller_asignada') {
       const orden = payload?.orden || {};
       const etapa = payload?.etapa || {};
       return {
@@ -214,6 +215,7 @@ export class MailBindingsService {
         numero: orden.codigo || orden.numero || '',
         etapa: etapa.nombre || '',
         taller: contacto?.nombre || '',
+        link_portal: payload?.enlace_taller || '',
       };
     }
     return {};

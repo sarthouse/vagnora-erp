@@ -18,21 +18,27 @@ function encabezadoInterno(titulo, numero, fecha, extraRightLines = []) {
     subLetra: LEYENDA_NO_FISCAL,
     titulo,
     numero: numero || '',
+    // Secuencias internas sin punto de venta: solo el número del documento.
+    sinPuntoDeVenta: true,
     fecha,
     extraRightLines,
   };
 }
 
+function textoCombinacion(l) {
+  if (l.combinacion) return String(l.combinacion);
+  if (l.combinacion_json) {
+    try {
+      const vals = Object.values(JSON.parse(l.combinacion_json) || {}).filter(Boolean);
+      if (vals.length) return vals.join(' · ');
+    } catch { /* etiqueta cruda */ }
+  }
+  return '';
+}
+
 function textoCurva(lineas, total) {
   const partes = (lineas || []).map(l => {
-    let etiqueta = l.combinacion || l.sku || l.producto_nombre || '-';
-    if (!l.combinacion && l.combinacion_json) {
-      try {
-        const parsed = JSON.parse(l.combinacion_json);
-        const vals = Object.values(parsed || {}).filter(Boolean);
-        if (vals.length) etiqueta = vals.join(' · ');
-      } catch { /* etiqueta cruda */ }
-    }
+    const etiqueta = textoCombinacion(l) || l.sku || l.producto_nombre || '-';
     return `${etiqueta}: ${fmtNumAr(Number(l.cantidad || 0), 0)}`;
   });
   return partes.length
@@ -81,7 +87,20 @@ export function specOrdenProduccion(detalle = {}, emp = {}) {
   const totalCant = Number(orden.cantidad || lineas.reduce((s, l) => s + Number(l.cantidad || 0), 0));
 
   const bloques = [
-    { tipo: 'texto', texto: textoCurva(lineas, totalCant), bold: true },
+    ...(lineas.length ? [{
+      tipo: 'tabla',
+      titulo: 'DETALLE DE LA ORDEN',
+      columnas: [
+        { clave: 'codigo', label: 'Código', ancho: 26 },
+        { clave: 'producto', label: 'Producto', ancho: 88 },
+        { clave: 'cantidad', label: 'Cant. Requerida', ancho: 36, align: 'right', formato: 'num', total: true },
+      ],
+      filas: lineas.map(l => ({
+        codigo: l.codigo || l.sku || '-',
+        producto: [l.producto_nombre || l.descripcion, textoCombinacion(l)].filter(Boolean).join(' · ') || '-',
+        cantidad: Number(l.cantidad || 0),
+      })),
+    }] : [{ tipo: 'texto', texto: textoCurva(lineas, totalCant), bold: true }]),
     {
       tipo: 'tabla',
       titulo: 'HOJA DE RUTA — ETAPAS Y TALLERES ASIGNADOS',

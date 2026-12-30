@@ -2,6 +2,7 @@ import { api, toast, refreshKPIs } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { esc, fmtMoney, fmtNum, badgeForEstado, badgeForTipo, downloadCSV } from '../../../lib/format.js';
 import { mountViewSchema, renderSpreadsheetTable, showConfirmModal, createModal } from '../../../lib/engine/index.js';
+import { copiarFilasComoImagen } from '../../../lib/engine/sheetExport.js';
 import { navigate } from '../../../router.js';
 import { ESTADOS_REQUERIMIENTO, TIPOS_PRODUCTO } from '../../../lib/ssotConstants.js';
 
@@ -149,11 +150,11 @@ export async function renderRequerimientoDetalleView({ id }) {
             bar.innerHTML = tareas.map((t, i) => {
               const cap = capacidadDe(t.taller_id);
               const tot = totalTarea(t);
-              const capTxt = !t.taller_id ? 'Sin taller' : (cap === null ? 'Sin centro cargado' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
+              const capTxt = !t.taller_id ? 'Sin taller' : (cap === null ? '<a href="/produccion/seguimiento" data-link>Sin centro cargado</a>' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
               return `<div class="form-grid mb-sm">
                 <label><span>Tarea ${String.fromCharCode(65 + i)} — Lote</span><input type="text" class="rep-lote" data-i="${i}" value="${esc(t.lote)}" placeholder="Código de la orden" /></label>
                 <label><span>Taller</span><select class="rep-taller" data-i="${i}"><option value="">Sin taller por defecto</option>${(talleres || []).map((x) => `<option value="${x.id}" ${String(t.taller_id) === String(x.id) ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
-                <div class="muted text-sm rep-cap" data-i="${i}">${esc(capTxt)} · Total: <strong>${fmtNum(tot)}</strong></div>
+                <div class="muted text-sm rep-cap" data-i="${i}">${capTxt} · Total: <strong>${fmtNum(tot)}</strong></div>
                 ${tareas.length > 1 ? `<div><button type="button" class="btn rep-quitar" data-i="${i}">Quitar tarea</button></div>` : ''}
               </div>`;
             }).join('');
@@ -162,32 +163,41 @@ export async function renderRequerimientoDetalleView({ id }) {
             bar.querySelectorAll('.rep-quitar').forEach((btn) => btn.addEventListener('click', () => { tareas.splice(Number(btn.dataset.i), 1); renderGrid(); }));
           }
           renderSpreadsheetTable(gridHost, {
-            rows: pendientes.map((l) => ({
-              producto_id: Number(l.producto_id),
-              nombre: l.producto_nombre || l.sku || `#${l.producto_id}`,
-              pendiente: Number(l.pendiente),
-            })),
+            rows: tareas.map((t, i) => ({ tarea_idx: i })),
             compact: true,
             pasteEnabled: false,
             showDirty: false,
             columns: [
-              { key: 'variante', label: 'Variante', type: 'readonly', render: (row) => `<strong>${esc(row.nombre)}</strong><div class="muted text-sm">Pendiente: ${fmtNum(row.pendiente)}</div>` },
-              ...tareas.map((t, i) => ({
-                key: `t${i}`,
-                label: `Tarea ${String.fromCharCode(65 + i)}`,
-                type: 'number',
-                min: 0,
-                step: 'any',
+              { key: 'tarea', label: 'Tarea', type: 'readonly', render: (row) => `<strong>${String.fromCharCode(65 + row.tarea_idx)}</strong>` },
+              ...pendientes.map((l) => {
+                const pid = Number(l.producto_id);
+                return {
+                  key: `p${pid}`,
+                  label: esc(l.combinacion || l.sku || l.producto_nombre || `#${pid}`),
+                  type: 'number',
+                  min: 0,
+                  step: 'any',
+                  align: 'right',
+                  editable: true,
+                  parse: (val) => Math.max(0, Number(val) || 0),
+                  render: (row) => fmtNum(tareas[row.tarea_idx].cells.get(pid) || 0),
+                };
+              }),
+              {
+                key: 'total_tarea',
+                label: 'Total',
+                type: 'readonly',
                 align: 'right',
-                editable: true,
-                parse: (val) => Math.max(0, Number(val) || 0),
-                render: (row) => fmtNum(t.cells.get(Number(row.producto_id)) || 0),
-              })),
+                render: (row) => `<strong>${fmtNum(totalTarea(tareas[row.tarea_idx]))}</strong>`,
+              },
             ],
+            tfootHtml: `<tr><td><strong>Totales por variante</strong></td>${pendientes.map((l) => `<td class="num"><span id="rep-ft-${Number(l.producto_id)}">0</span></td>`).join('')}<td class="num"><strong><span id="rep-ft-total">0</span></strong></td></tr>`,
             onCellChange: ({ row, key, value }) => {
-              const i = Number(String(key).slice(1));
-              if (!Number.isInteger(i) || !tareas[i]) return;
-              tareas[i].cells.set(Number(row.producto_id), Number(value) || 0);
+              if (!String(key).startsWith('p')) return;
+              const pid = Number(String(key).slice(1));
+              const i = Number(row.tarea_idx);
+              if (!Number.isInteger(pid) || !tareas[i]) return;
+              tareas[i].cells.set(pid, Number(value) || 0);
               refreshAvisos(false);
             },
           });
@@ -197,9 +207,11 @@ export async function renderRequerimientoDetalleView({ id }) {
         const refreshAvisos = () => {
           const max = Math.max(0, Number(el.querySelector('#rep-max')?.value) || 0);
           const problemas = [];
+          const asignadoPorPid = new Map();
           for (const l of pendientes) {
             const pid = Number(l.producto_id);
             const asignado = tareas.reduce((s, t) => s + (Number(t.cells.get(pid)) || 0), 0);
+            asignadoPorPid.set(pid, asignado);
             if (Number(asignado.toFixed(4)) !== Number(l.pendiente)) {
               problemas.push(`${l.producto_nombre || l.sku || `#${pid}`}: asignado ${fmtNum(asignado)} de ${fmtNum(l.pendiente)} pendiente`);
             }
@@ -218,13 +230,28 @@ export async function renderRequerimientoDetalleView({ id }) {
             ? `<div class="badge badge-warn">Revisá: ${problemas.map((p) => esc(p)).join(' · ')}</div>`
             : '<span class="badge badge-ok">Reparto completo: cada variante suma su pendiente.</span>';
           if (okBtn) okBtn.disabled = bloqueantes.length > 0;
+          // Footer de totales por variante + total final (sin re-renderizar la grilla)
+          for (const l of pendientes) {
+            const pid = Number(l.producto_id);
+            const span = el.querySelector(`#rep-ft-${pid}`);
+            if (!span) continue;
+            const asignado = asignadoPorPid.get(pid) || 0;
+            span.textContent = fmtNum(asignado);
+            span.className = Number(asignado.toFixed(4)) === Number(l.pendiente) ? 'text-success' : 'text-warn';
+          }
+          const ftTotal = el.querySelector('#rep-ft-total');
+          if (ftTotal) {
+            const totalAsignado = [...asignadoPorPid.values()].reduce((s, v) => s + Number(v || 0), 0);
+            const totalPend = pendientes.reduce((s, l) => s + Number(l.pendiente), 0);
+            ftTotal.textContent = `${fmtNum(totalAsignado)} / ${fmtNum(totalPend)}`;
+          }
           // Totales y capacidad por tarea visibles sin re-renderizar (mantiene foco)
           el.querySelectorAll('.rep-cap').forEach((div, i) => {
             if (!tareas[i]) return;
             const cap = capacidadDe(tareas[i].taller_id);
             const tot = totalTarea(tareas[i]);
-            const capTxt = !tareas[i].taller_id ? 'Sin taller' : (cap === null ? 'Sin centro cargado' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
-            div.innerHTML = `${esc(capTxt)} · Total: <strong>${fmtNum(tot)}</strong>`;
+            const capTxt = !tareas[i].taller_id ? 'Sin taller' : (cap === null ? '<a href="/produccion/seguimiento" data-link>Sin centro cargado</a>' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
+            div.innerHTML = `${capTxt} · Total: <strong>${fmtNum(tot)}</strong>`;
           });
         };
 
@@ -291,7 +318,7 @@ export async function renderRequerimientoDetalleView({ id }) {
       }] : []),
       ...(requerimiento.estado !== ESTADOS_REQUERIMIENTO.CANCELADO ? [{ label: '+ Crear Venta', href: `/ventas/nueva?requerimiento_id=${requerimiento.id}` }] : []),
       { label: 'Imprimir requerimiento', onClick: async () => { await openPdfFromGetEndpoint(`/api/print/requerimiento/${requerimiento.id}/pdf`); } },
-      { label: 'Editar requerimiento', href: `/requerimientos/${requerimiento.id}/editar` },
+      ...(isBorrador ? [{ label: 'Editar requerimiento', href: `/requerimientos/${requerimiento.id}/editar` }] : []),
       ...(!isBorrador && requerimiento.plantilla_id && ![ESTADOS_REQUERIMIENTO.CANCELADO, ESTADOS_REQUERIMIENTO.ENTREGADO].includes(requerimiento.estado) && pendTotal > 0 ? [{
         label: 'Repartir en órdenes',
         primary: true,
@@ -456,16 +483,68 @@ export async function renderRequerimientoDetalleView({ id }) {
         `,
       });
 
+      const filasCopiarSel = (sel) => sel.map((s) => [
+        String(s.nombre || '').replace(/[\t\r\n]+/g, ' '),
+        `${fmtNum(s.cantidad_requerida)} ${s.udm || ''}`.trim().replace(/[\t\r\n]+/g, ' '),
+        fmtMoney(s.precio_unitario),
+        fmtMoney(s.subtotal),
+      ]);
+
       renderSpreadsheetTable(container.querySelector('#requerimiento-snapshot-sheet'), {
         rows: snapshot,
         emptyText: 'Este requerimiento no tiene insumos cargados.',
         compact: true,
         pasteEnabled: false,
         showDirty: false,
+        selectable: true,
+        columnVisibility: true,
+        copyActions: { text: true, image: true, title: `Requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`}` },
+        exportFilename: `requerimiento_${requerimiento.requerimiento}_insumos.csv`,
+        bulkActions: [{
+          id: 'copiar-seleccion',
+          label: 'Copiar selección',
+          onClick: async (sel) => {
+            if (!sel.length) return;
+            const texto = [
+              'Producto / Insumo\tRequerido\tPrecio Unit.\tSubtotal',
+              ...filasCopiarSel(sel).map((r) => r.join('\t')),
+            ].join('\n');
+            let copiado = false;
+            try {
+              await navigator.clipboard.writeText(texto);
+              copiado = true;
+            } catch {
+              const ta = document.createElement('textarea');
+              ta.value = texto;
+              document.body.appendChild(ta);
+              ta.select();
+              copiado = Boolean(document.execCommand?.('copy'));
+              ta.remove();
+            }
+            toast(copiado ? `${sel.length} línea(s) copiada(s)` : 'No se pudo copiar al portapapeles', !copiado);
+          },
+        }, {
+          id: 'copiar-seleccion-imagen',
+          label: 'Copiar imagen',
+          onClick: async (sel) => {
+            if (!sel.length) return;
+            const copiado = await copiarFilasComoImagen({
+              headers: ['Producto / Insumo', 'Requerido', 'Precio Unit.', 'Subtotal'],
+              rows: filasCopiarSel(sel),
+              aligns: ['left', 'right', 'right', 'right'],
+              colWidths: [360, 150, 140, 160],
+              title: `Requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`}`,
+              subtitle: `${sel.length} línea(s) seleccionada(s)`,
+              filename: `requerimiento_${requerimiento.requerimiento}_insumos.png`,
+            });
+            toast(copiado ? `${sel.length} línea(s) copiada(s) como imagen` : 'Imagen descargada (el portapapeles no aceptó la copia)', !copiado);
+          },
+        }],
         columns: [
           {
             key: 'comprado',
             label: 'Comprado',
+            lock: true,
             type: 'checkbox',
             align: 'center',
             editable: () => ![ESTADOS_REQUERIMIENTO.ENTREGADO, ESTADOS_REQUERIMIENTO.CANCELADO].includes(requerimiento.estado),
@@ -475,7 +554,7 @@ export async function renderRequerimientoDetalleView({ id }) {
           },
           { key: 'etapa_nombre', label: 'Etapa', type: 'readonly', render: (item) => esc(item.etapa_nombre || 'Sin etapa') },
           { key: 'nombre', label: 'Producto / Insumo', type: 'readonly', render: (item) => `${esc(item.nombre)}` },
-          { key: 'tipo', label: 'Tipo', type: 'readonly', render: (item) => badgeForTipo(item.tipo) },
+          { key: 'tipo', label: 'Tipo', type: 'readonly', defaultHidden: true, render: (item) => badgeForTipo(item.tipo) },
           { key: 'categoria', label: 'Categoría', type: 'readonly', render: (item) => `<span class="badge badge-muted">${esc(item.categoria)}</span>` },
           { key: 'proveedor_nombre', label: 'Proveedor', type: 'readonly', render: (item) => (!item.proveedor_nombre && Number(item.faltante) > 0 && item.tipo !== TIPOS_PRODUCTO.SERVICIO) ? '<span class="badge badge-warn">Sin proveedor</span>' : esc(item.proveedor_nombre || '-') },
           { key: 'cantidad_requerida', label: 'Req. Exacto', type: 'readonly', align: 'right', nowrap: true, render: (item) => fmtNum(item.cantidad_requerida) },

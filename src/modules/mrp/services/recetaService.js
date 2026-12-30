@@ -172,6 +172,16 @@ function cloneDefaultEtapasToReceta(recetaId) {
   }
 }
 
+export function getRecetaIdDeLinea(lineaId) {
+  const l = recetaLineaRepo.findById(Number(lineaId));
+  return l ? Number(l.receta_id) || null : null;
+}
+
+export function getRecetaIdDeEtapa(etapaId) {
+  const e = recetaEtapaRepo.findById(Number(etapaId));
+  return e ? Number(e.receta_id) || null : null;
+}
+
 export function getRecetaById(id) {
   const receta = recetaRepo.query('r')
     .select(

@@ -1,5 +1,8 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { createStateMachine, ESTADOS_REQUERIMIENTO, ESTADOS_ORDEN, TIPOS_PRODUCTO } from '../../../core/stateMachine.js';
+import { createLogger } from '../../../core/logger.js';
+
+const log = createLogger('mrp-requerimientos');
 
 export const REQUERIMIENTO_SM = createStateMachine({
   [ESTADOS_REQUERIMIENTO.SOLICITADO]: [ESTADOS_REQUERIMIENTO.CONFIRMADO, ESTADOS_REQUERIMIENTO.CANCELADO],
@@ -15,7 +18,7 @@ import { getIngresadoPorOrdenMap } from './produccionCierreHelper.js';
 import { listProductosFabricablesConCurva } from './curvaService.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { resolveVariantForPlantilla } from './presupuestoService.js';
-import { applicableQtyForLine, getActiveRecetaForPlantilla } from './recetaService.js';
+import { applicableQtyForLine, getActiveRecetaForPlantilla, recetaRepo } from './recetaService.js';
 
 class RequerimientoRepository extends BaseRepository {
   constructor() {
@@ -76,6 +79,13 @@ function diffDaysISO(startIso, endIso) {
   if (isNaN(a.getTime()) || isNaN(b.getTime())) return null;
   const diff = Math.round((b.getTime() - a.getTime()) / 86400000);
   return diff >= 0 ? diff : null;
+}
+
+function etiquetaCombinacion(raw) {
+  try {
+    const o = JSON.parse(raw || '{}');
+    return Object.values(o || {}).filter((v) => v !== undefined && v !== null && v !== '').join(' · ');
+  } catch { return ''; }
 }
 
 function sanitizeLineas(lineas) {
@@ -139,7 +149,7 @@ export class RequerimientoService {
 
   if (recetaId) {
     const rLineas = recetaLineaRepo.query('rl')
-      .select("p.id as producto_id, p.plantilla_id, p.nombre, p.sku, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json, rl.etapa_id, rl.receta_etapa_id, COALESCE(re.nombre, ec.nombre, '') as etapa_nombre, COALESCE(re.orden, ec.orden, 999) as etapa_orden")
+      .select("p.id as producto_id, p.plantilla_id, p.nombre, p.sku, pt.tipo, pt.categoria, pt.udm, COALESCE(NULLIF(p.costo, 0), p.precio, 0) as precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json, rl.etapa_id, rl.receta_etapa_id, COALESCE(re.nombre, ec.nombre, '') as etapa_nombre, COALESCE(re.orden, ec.orden, 999) as etapa_orden")
       .innerJoin('productos', 'p', 'p.id', 'rl.producto_id')
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .leftJoin('contactos', 'c', 'c.id', 'pt.proveedor_id')
@@ -228,6 +238,41 @@ export class RequerimientoService {
     });
   }
 }
+
+  // Re-explota la snapshot de insumos de los requerimientos en borrador que
+  // usan la receta (tras editarla): precios, cantidades, proveedor, mínimo
+  // de compra y etapa vigentes, preservando el tilde Comprado. Los demás
+  // estados quedan congelados como histórico. Un fallo por requerimiento no
+  // bloquea al resto ni a la operación que disparó el recálculo.
+  recalcularBorradoresDeReceta(recetaId) {
+    const rid = Number(recetaId) || 0;
+    if (!rid) return { recargados: 0, total: 0 };
+    if (!recetaRepo.findById(rid)) return { recargados: 0, total: 0 };
+    const borradores = this.requerimientoRepo.query()
+      .where('receta_id', rid)
+      .where('estado', ESTADOS_REQUERIMIENTO.BORRADOR)
+      .all();
+    let recargados = 0;
+    for (const req of borradores) {
+      try {
+        const lineas = this.requerimientoLineaRepo.query()
+          .select('producto_id, cantidad')
+          .where('requerimiento_id', req.id)
+          .all();
+        this.requerimientoInsumoRepo.transaction(() => {
+          this.snapshotInsumosForRequerimiento(req.id, req.plantilla_id, lineas, rid);
+        });
+        recargados++;
+      } catch (err) {
+        log.warn('No se pudo recalcular la snapshot del requerimiento en borrador tras editar la receta', {
+          requerimiento_id: req.id,
+          receta_id: rid,
+          error: String(err?.message || err).slice(0, 300),
+        });
+      }
+    }
+    return { recargados, total: borradores.length };
+  }
 
   listRequerimientos() {
   const rows = requerimientoRepo.query('ped')
@@ -375,9 +420,10 @@ export class RequerimientoService {
   });
 }
 
-  createRequerimientosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones } = {}) {
+  createRequerimientosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones, taller_id = null } = {}) {
   const f = fecha || new Date().toISOString().slice(0, 10);
   const fEst = fecha_est || addDaysISO(f, 40);
+  const tallerIdValido = (taller_id !== undefined && taller_id !== null && taller_id !== '') ? _tallerIdValido(taller_id) : null;
   const curvaRows = listProductosFabricablesConCurva(presupuesto_id).filter(r => r.cantidad > 0);
   if (curvaRows.length === 0) {
     throw new Error('La curva está vacía. Ingresá cantidades antes de generar requerimientos.');
@@ -399,11 +445,12 @@ export class RequerimientoService {
         fecha_est: fEst,
         estado: ESTADOS_REQUERIMIENTO.BORRADOR,
         plantilla_id: grp.plantilla_id,
+        ...(tallerIdValido ? { taller_id: tallerIdValido } : {}),
         lineas: grp.lineas,
         observaciones: observaciones || 'Generado desde Curva',
       });
       const cant = grp.lineas.reduce((s, l) => s + l.cantidad, 0);
-      created.push({ id: res.id, requerimiento: res.requerimiento, plantilla_nombre: grp.plantilla_nombre, cantidad: cant });
+      created.push({ id: res.id, requerimiento: res.requerimiento, codigo: res.codigo, plantilla_nombre: grp.plantilla_nombre, cantidad: cant });
     }
     return created;
   });
@@ -415,6 +462,14 @@ export class RequerimientoService {
   const nextEstado = b.estado ?? existing.estado;
   if (nextEstado !== existing.estado) {
     REQUERIMIENTO_SM.assertTransition(existing.estado, nextEstado, { allowSame: true });
+  }
+  // Fuera de borrador el requerimiento está congelado: solo se permiten
+  // observaciones y transiciones de estado válidas.
+  if (existing.estado !== ESTADOS_REQUERIMIENTO.BORRADOR) {
+    const clavesEstructurales = ['plantilla_id', 'receta_id', 'fecha', 'fecha_est', 'contacto_id', 'venta_id', 'taller_id', 'compl', 'r_num', 'codigo', 'requerimiento', 'pedido'];
+    if (b.lineas !== undefined || clavesEstructurales.some(k => b[k] !== undefined)) {
+      throw new Error(`Un requerimiento ${String(existing.estado).toLowerCase()} no se puede editar: solo se permiten observaciones`);
+    }
   }
   return requerimientoRepo.transaction(() => {
     const nextPlantillaId = b.plantilla_id !== undefined ? (b.plantilla_id ? Number(b.plantilla_id) : null) : existing.plantilla_id;
@@ -447,7 +502,7 @@ export class RequerimientoService {
         requerimientoLineaRepo.create({ requerimiento_id: id, producto_id: l.producto_id, cantidad: l.cantidad });
       }
     }
-    if (Array.isArray(b.lineas) || b.plantilla_id !== undefined || b.receta_id !== undefined) {
+    if (existing.estado === ESTADOS_REQUERIMIENTO.BORRADOR && (Array.isArray(b.lineas) || b.plantilla_id !== undefined || b.receta_id !== undefined)) {
       const lineasActuales = lineasParaSnapshot || requerimientoLineaRepo.query().select('producto_id, cantidad').where('requerimiento_id', id).all();
       this.snapshotInsumosForRequerimiento(id, nextPlantillaId, lineasActuales, nextRecetaId);
     }
@@ -456,6 +511,11 @@ export class RequerimientoService {
 }
 
   deleteRequerimiento(id) {
+    const existing = this.requerimientoRepo.findById(id);
+    if (!existing) return false;
+    if (existing.estado !== ESTADOS_REQUERIMIENTO.BORRADOR) {
+      throw new Error('Solo se puede borrar un requerimiento en borrador');
+    }
     return this.requerimientoRepo.delete(id);
   }
 
@@ -492,7 +552,7 @@ export class RequerimientoService {
     .all();
 
   const pedLineas = requerimientoLineaRepo.query('pl')
-    .select('pl.*, p.nombre as producto_nombre, p.sku')
+    .select('pl.*, p.nombre as producto_nombre, p.sku, p.combinacion_json')
     .innerJoin('productos', 'p', 'p.id', 'pl.producto_id')
     .all();
 
@@ -536,6 +596,7 @@ export class RequerimientoService {
         producto_id: pl.producto_id,
         producto_nombre: pl.producto_nombre,
         sku: pl.sku,
+        combinacion: etiquetaCombinacion(pl.combinacion_json),
         requerimiento: pedCant,
         entregado: entCant,
         pendiente: Number((pedCant - entCant).toFixed(4)),
@@ -579,6 +640,7 @@ export class RequerimientoService {
 export const defaultRequerimientoService = new RequerimientoService();
 
 export const snapshotInsumosForRequerimiento = (...args) => defaultRequerimientoService.snapshotInsumosForRequerimiento(...args);
+export const recalcularBorradoresDeReceta = (...args) => defaultRequerimientoService.recalcularBorradoresDeReceta(...args);
 export const listRequerimientos = (...args) => defaultRequerimientoService.listRequerimientos(...args);
 export const getRequerimientoDetalle = (...args) => defaultRequerimientoService.getRequerimientoDetalle(...args);
 export const createRequerimiento = (...args) => defaultRequerimientoService.createRequerimiento(...args);

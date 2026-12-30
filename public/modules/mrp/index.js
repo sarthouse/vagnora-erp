@@ -11,6 +11,7 @@ import { renderPendientesView } from './views/pendientesView.js';
 import { renderEtapasView } from './views/etapasView.js';
 import { renderTallerPortalView } from './views/tallerPortalView.js';
 import { renderCronogramaView } from './views/cronogramaView.js';
+import { renderSeguimientoProduccionView } from './views/seguimientoProduccionView.js';
 import { registerMrpTours } from './tour.js';
 
 export function registerMrpFrontend(registry, addRoute) {
@@ -23,6 +24,7 @@ export function registerMrpFrontend(registry, addRoute) {
   addRoute('/recetas/nueva', guard(() => renderRecetaNuevaView()), 'produccion.editar');
   addRoute('/recetas/:id', guard((_c, params) => renderRecetaDetalleView(params)), 'produccion.ver');
   addRoute('/produccion/etapas', guard(() => renderEtapasView()), 'produccion.ver');
+  addRoute('/produccion/seguimiento', guard(() => renderSeguimientoProduccionView()), 'produccion.ver');
   addRoute('/cronograma', guard(() => renderCronogramaView()), 'compras.ver');
   addRoute('/requerimientos', guard(() => renderRequerimientosView()), 'produccion.ver');
   addRoute('/requerimientos/nuevo', guard(() => renderRequerimientoFormView()), 'produccion.editar');

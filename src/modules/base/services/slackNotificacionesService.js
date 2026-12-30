@@ -11,6 +11,7 @@ export const SLACK_EVENTS = [
   'venta.confirmada',
   'crm.oportunidad_ganada',
   'orden.completada',
+  'orden.etapa_taller_asignada',
   'orden.etapa_terminada',
   'orden.etapa_completada',
   'nomina.confirmada',
@@ -107,6 +108,8 @@ function construirVars(evento, data = {}, monto = null) {
     titulo: op.titulo || op.nombre || '',
     valor: money(op.valor_estimado ?? op.monto ?? null),
     etapa: etapa.nombre || etapa.etapa_nombre || '',
+    taller: d.taller_nombre || etapa.taller_nombre || '',
+    link_portal: d.enlace_taller || '',
     periodo: liq.periodo || '',
     mensaje: d.mensaje || d.error || d.ultimo_error || '',
     diferencia: money(sesion.diferencia_arqueo ?? null),
@@ -130,7 +133,7 @@ function rutaFicha(evento, data = {}) {
   if (evento === 'venta.confirmada' && data.venta?.id) return `/ventas/${data.venta.id}`;
   if (evento === 'presupuesto.decision' && data.presupuesto_id) return `/ventas/${data.presupuesto_id}`;
   if (evento === 'crm.oportunidad_ganada' && data.oportunidad?.id) return `/crm/oportunidades/${data.oportunidad.id}`;
-  if ((evento === 'orden.completada' || evento === 'orden.etapa_terminada' || evento === 'orden.etapa_completada') && data.orden?.id) return `/ordenes/${data.orden.id}`;
+  if ((evento === 'orden.completada' || evento === 'orden.etapa_taller_asignada' || evento === 'orden.etapa_terminada' || evento === 'orden.etapa_completada') && data.orden?.id) return `/ordenes/${data.orden.id}`;
   return '';
 }
 

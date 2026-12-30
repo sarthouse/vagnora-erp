@@ -237,3 +237,31 @@ test('Mail bindings: caso.cerrado, afip.error_emision y mp.pago_en_revision enco
     assert.ok(mailSvc.getEnvio(encMp[0].id).cuerpo_html.includes('777'));
   });
 });
+
+test('Mail bindings: orden.etapa_taller_asignada encola al taller con el enlace al portal', async () => {
+  await withIsolatedDb(async () => {
+    const { mailSvc, bindings } = setup();
+    const tallerId = contactoRepo.create({ nombre: 'Taller Aparado SA', es_taller: 1, email: 'aparado@ejemplo.com' });
+    const plantillaTaller = mailSvc.createPlantilla({
+      nombre: 'Etapa asignada al taller', categoria: 'produccion',
+      asunto: 'Nueva etapa en la orden {{orden}}',
+      cuerpo_html: '<p>Hola {{taller}}, se te asignó la etapa {{etapa}} de la orden {{orden}}. Ver tus trabajos: {{link_portal}}</p>',
+    });
+    bindings.createBinding({
+      evento: 'orden.etapa_taller_asignada', plantilla_id: plantillaTaller.id, destinatario_tipo: 'contacto_entidad', activo: 1,
+    });
+
+    const encolados = bindings.procesarEvento('orden.etapa_taller_asignada', {
+      orden: { id: 9, codigo: 'OP-2026-00001-A' },
+      etapa: { id: 5, nombre: 'Aparado', taller_id: tallerId },
+      taller_id: tallerId,
+      enlace_taller: '/portal/token-de-prueba',
+      user: { nombre: 'Operador' },
+    });
+    assert.equal(encolados.length, 1);
+    const envio = mailSvc.getEnvio(encolados[0].id);
+    assert.equal(envio.destinatario_email, 'aparado@ejemplo.com');
+    assert.ok(envio.cuerpo_html.includes('Aparado'));
+    assert.ok(envio.cuerpo_html.includes('/portal/token-de-prueba'));
+  });
+});

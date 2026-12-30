@@ -23,6 +23,7 @@ export const NAV_GROUPS = [
     items: [
       { href: '/requerimientos', label: 'Requerimientos', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/ordenes', label: 'Órdenes', menu: 'Órdenes', perm: 'produccion.ver' },
+      { href: '/produccion/seguimiento', label: 'Seguimiento', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/produccion/etapas', label: 'Etapas', menu: 'Configuración', perm: 'produccion.ver' },
       { href: '/pendientes', label: 'Pendientes', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/produccion/taller', label: 'Mi taller', menu: 'Órdenes', perm: 'produccion.taller' },
