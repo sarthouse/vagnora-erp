@@ -433,16 +433,21 @@ export class ComisionService {
       // destino === 'proveedor'
       const advertenciasProv = [];
       const porComisionista = new Map();
+      // Batch (Fase 0 PG): usuarios y contactos de toda la liquidación en dos consultas.
+      const usuarioIds = [...new Set(movs
+        .filter((m) => !m.comisionista_contacto_id && m.vendedor_usuario_id)
+        .map((m) => Number(m.vendedor_usuario_id)).filter((x) => x > 0))];
+      const usuarioPorId = new Map((usuarioIds.length ? this.usuarioRepo.query().whereIn('id', usuarioIds).all() : []).map((u) => [Number(u.id), u]));
+      const ctoIdDe = (m) => m.comisionista_contacto_id
+        || (m.vendedor_usuario_id ? usuarioPorId.get(Number(m.vendedor_usuario_id))?.contacto_id : null);
+      const contactoIds = [...new Set(movs.map(ctoIdDe).map(Number).filter((x) => x > 0))];
+      const contactoPorId = new Map((contactoIds.length ? this.contactoRepo.query().whereIn('id', contactoIds).all() : []).map((c) => [Number(c.id), c]));
       for (const m of movs) {
-        let ctoId = m.comisionista_contacto_id;
-        if (!ctoId && m.vendedor_usuario_id) {
-          const usr = this.usuarioRepo.findById(m.vendedor_usuario_id);
-          ctoId = usr?.contacto_id || null;
-        }
+        const ctoId = ctoIdDe(m);
         if (!ctoId) throw new Error(`La comisión #${m.id} no tiene comisionista/contacto vinculado.`);
         const k = Number(ctoId);
         if (!porComisionista.has(k)) porComisionista.set(k, []);
-        const ctoComisionista = this.contactoRepo.findById(k);
+        const ctoComisionista = contactoPorId.get(k);
         if (ctoComisionista && !ctoComisionista.contrato_comision_id) {
           advertenciasProv.push(`El comisionista ${ctoComisionista.nombre || `#${k}`} no tiene contrato de comisión vinculado.`);
         }
