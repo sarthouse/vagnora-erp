@@ -25,6 +25,23 @@ function actualizarTx(sql) {
   return null;
 }
 
+/**
+ * Resincroniza las secuencias IDENTITY al máximo id cargado. Necesario tras
+ * inserts con id explícito (seeds/migraciones, igual que en SQLite
+ * AUTOINCREMENT que sigue al rowid máximo): en PG la secuencia solo avanza
+ * con el DEFAULT, así que sin esto el próximo alta choca con el PK.
+ */
+export function sincronizarSecuenciasPg(conn) {
+  const columnas = conn.prepare(
+    "SELECT table_name AS tabla, column_name AS columna FROM information_schema.columns WHERE table_schema = 'public' AND is_identity = 'YES'",
+  ).all();
+  for (const { tabla, columna } of columnas) {
+    const fila = conn.prepare('SELECT COALESCE(MAX(' + columna + '), 0) AS mx FROM ' + tabla).get();
+    const max = Number(fila?.mx || 0);
+    conn.prepare("SELECT setval(pg_get_serial_sequence(?, ?), ?, ?)").get(tabla, columna, Math.max(max, 1), max > 0);
+  }
+}
+
 export class PgConnection {
   constructor(connectionString) {
     this.ctrlSab = new SharedArrayBuffer(16);
@@ -40,6 +57,10 @@ export class PgConnection {
       workerData: { ctrlSab: this.ctrlSab, bufSab: this.bufSab, connectionString },
     });
     this.worker.on('error', (err) => { this.errorWorker = err; });
+    // Sin ref: el worker no debe impedir que el proceso salga cuando el
+    // trabajo terminó (tests/scripts cortos). Durante una llamada el hilo
+    // principal está bloqueado en Atomics.wait, así que no hay salida prematura.
+    this.worker.unref();
     this.esperarLibre();
   }
 

@@ -1134,9 +1134,9 @@ export class AsientoService {
       .select(
         'al.plan_cuenta_id',
         'al.cuenta_contable',
-        "COALESCE(pc.codigo, '') as codigo",
-        "COALESCE(pc.nombre, al.cuenta_contable) as nombre",
-        "COALESCE(pc.tipo, '') as tipo",
+        "MAX(COALESCE(pc.codigo, '')) as codigo",
+        "COALESCE(MAX(pc.nombre), al.cuenta_contable) as nombre",
+        "MAX(COALESCE(pc.tipo, '')) as tipo",
         'SUM(al.debe) as total_debe',
         'SUM(al.haber) as total_haber'
       )

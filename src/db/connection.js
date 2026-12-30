@@ -90,6 +90,16 @@ export function crearBasePg(name) {
   asegurarBasePg(pgDatabaseName(name));
 }
 
+/** Crea la base PG de la app como copia de otra (plantilla de tests: debe estar sin conexiones). */
+export function crearBasePgDesdeTemplate(name, templateAppName) {
+  const nombrePg = pgDatabaseName(name);
+  const plantillaPg = pgDatabaseName(templateAppName);
+  if (!/^[a-z0-9_]+$/.test(nombrePg) || !/^[a-z0-9_]+$/.test(plantillaPg)) {
+    throw new Error(`Nombre de base PG inválido: ${nombrePg} / ${plantillaPg}`);
+  }
+  conexionMantenimiento().exec(`CREATE DATABASE "${nombrePg}" TEMPLATE "${plantillaPg}"`);
+}
+
 /** Borra la base PG de la app (con FORCE: corta conexiones abiertas de esa base). */
 export function borrarBasePg(name) {
   const nombrePg = pgDatabaseName(name);

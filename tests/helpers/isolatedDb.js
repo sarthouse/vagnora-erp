@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { initDb, runWithDatabase, closeConnection, getConnection, getDbPath } from '../../src/db.js';
+import { initDb, runWithDatabase, closeConnection, getConnection, getDbPath, crearBasePgDesdeTemplate, borrarBasePg, existeBasePg } from '../../src/db.js';
 import { BaseRepository } from '../../src/core/BaseRepository.js';
 import { MODELS } from '../../src/db/models.js';
+import { ENV } from '../../src/config/env.js';
 
 const drillRepo = new BaseRepository({ model: MODELS.restore_drills });
 
@@ -60,7 +61,52 @@ function asegurarPlantilla() {
  * solo usan fn(dbName) no se ven afectados. Reemplaza las copias locales que
  * cada archivo de test definía.
  */
+/**
+ * Rama PG (Fase 1 §6): plantilla PG por proceso (schema+seed+drill, cerrada)
+ * y cada test recibe una base clonada con CREATE DATABASE ... TEMPLATE,
+ * borrada al terminar. Requiere un usuario PG con CREATEDB (en dev alcanza
+ * un cluster efímero local con superusuario; ver scripts/testPgSubset).
+ */
+let plantillaPg = null;
+
+function asegurarPlantillaPg() {
+  if (plantillaPg && existeBasePg(plantillaPg)) return plantillaPg;
+  const nombre = `testtpl${process.pid}`;
+  initDbSinGate(nombre);
+  runWithDatabase(nombre, () => drillRepo.create({
+    ejecutado_en: new Date().toISOString(),
+    resultado: 'ok',
+    detalle: 'Semilla de la plantilla PG de tests (drill para el gate).',
+  }));
+  closeConnection(nombre);
+  plantillaPg = nombre;
+  process.once('exit', () => {
+    try { borrarBasePg(nombre); } catch { /* best effort */ }
+  });
+  return plantillaPg;
+}
+
+async function withIsolatedDbPg(fn, label = 'test') {
+  const safe = String(label || 'test').replace(/[^a-z0-9_]/gi, '_').toLowerCase().slice(0, 10);
+  const dbName = `test_${safe}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.slice(0, 40);
+  const tpl = asegurarPlantillaPg();
+  crearBasePgDesdeTemplate(dbName, tpl);
+  try {
+    return await runWithDatabase(dbName, () => fn(dbName, getConnection(dbName)));
+  } finally {
+    closeConnection(dbName);
+    try { borrarBasePg(dbName); } catch { /* best effort */ }
+    try {
+      const uploadsDir = path.join(process.cwd(), 'src', 'uploads', dbName);
+      if (/^test_[a-z0-9_]+$/i.test(dbName) && uploadsDir.startsWith(path.join(process.cwd(), 'src', 'uploads'))) {
+        fs.rmSync(uploadsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      }
+    } catch { /* ignore transient Windows lock */ }
+  }
+}
+
 export async function withIsolatedDb(fn, label = 'test') {
+  if (ENV.DB_DRIVER === 'pg') return withIsolatedDbPg(fn, label);
   const safe = String(label || 'test').replace(/[^a-z0-9_]/gi, '_').toLowerCase().slice(0, 10);
   const dbName = `test_${safe}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const tpl = asegurarPlantilla();
