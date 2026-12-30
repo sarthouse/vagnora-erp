@@ -14,6 +14,25 @@ import { createPrinterAdapter, WindowsRawAdapter, encodeCp850 } from '../print/p
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specVenta } from '../../ventas/print/ventaDeclarativo.js';
 
+/**
+ * payload_raw viaja en TEXT: Postgres no admite el byte NUL que lleva el
+ * pulso ESC/POS (y SQLite lo toleraba). Se guarda en base64 con prefijo
+ * `b64:` y se decodifica al despachar; las filas legadas sin prefijo se
+ * leen tal cual (payloads ASCII ya migrados).
+ */
+const PREFIJO_PAYLOAD_B64 = 'b64:';
+export function codificarPayloadSpool(payloadRaw) {
+  const texto = String(payloadRaw ?? '');
+  if (!texto) return '';
+  return PREFIJO_PAYLOAD_B64 + Buffer.from(texto, 'utf8').toString('base64');
+}
+
+export function decodificarPayloadSpool(payloadRaw) {
+  const texto = String(payloadRaw ?? '');
+  if (!texto.startsWith(PREFIJO_PAYLOAD_B64)) return texto;
+  return Buffer.from(texto.slice(PREFIJO_PAYLOAD_B64.length), 'base64').toString('utf8');
+}
+
 function generarVentaDeclarativo(payload = {}, emp = {}) {
   return renderDocument(specVenta(payload, emp, { formato: payload.formato }), emp);
 }
@@ -238,7 +257,7 @@ export class PrintSpoolService {
       lenguaje: String(lenguaje || LENGUAJES_IMPRESION.ZPL).toUpperCase(),
       formato: String(formato || 'etiqueta'),
       copias: Math.max(1, Number(copias || 1)),
-      payload_raw: String(payload_raw || ''),
+      payload_raw: codificarPayloadSpool(payload_raw),
       payload_json: payloadStr,
       estado: ESTADOS_PRINT_JOB.PENDIENTE,
       reintentos: 0,
@@ -282,7 +301,7 @@ export class PrintSpoolService {
         }
 
         const adapter = this.adapterFactory(imp.driver);
-        const transport = await adapter.enviar(fresh.payload_raw || '', imp);
+        const transport = await adapter.enviar(decodificarPayloadSpool(fresh.payload_raw || ''), imp);
         if (transport?.mode === 'browser') {
           const msg = 'Listo para descargar/ver en el navegador: no hubo envío a hardware.';
           this.jobRepo.update(fresh.id, {

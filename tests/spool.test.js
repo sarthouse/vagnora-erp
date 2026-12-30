@@ -16,13 +16,23 @@ import {
 } from '../src/core/stateMachine.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
-import { PrintSpoolService } from '../src/modules/etiquetas/services/printSpoolService.js';
+import { PrintSpoolService, codificarPayloadSpool, decodificarPayloadSpool } from '../src/modules/etiquetas/services/printSpoolService.js';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
+
+test('Spool payload: base64 roundtrip con NUL y acentos; legado sin prefijo pasa tal cual', () => {
+  const pulso = '\x1B\x40\x1B\x70\x00\x19\xFA';
+  const codificado = codificarPayloadSpool(pulso);
+  assert.ok(!codificado.includes('\x00'), 'lo persistido no lleva el byte NUL que Postgres rechaza en TEXT');
+  assert.equal(decodificarPayloadSpool(codificado), pulso);
+  assert.equal(decodificarPayloadSpool(codificarPayloadSpool('etiq€ ñandú')), 'etiq€ ñandú');
+  assert.equal(decodificarPayloadSpool('ZPL crudo legado'), 'ZPL crudo legado');
+  assert.equal(codificarPayloadSpool(''), '');
+});
 
 test('Spool: CRUD impresoras multiempresa, envío ZPL con mock adapter, error + reintento y cancelación', async () => {
   await withIsolatedDb(async () => {

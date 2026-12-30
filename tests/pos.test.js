@@ -24,7 +24,6 @@ const cajaMovRepo = new BaseRepository({ model: MODELS.caja_movimientos });
 const impresoraRepo = new BaseRepository({ model: MODELS.impresoras_config });
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
-import { ENV } from '../src/config/env.js';
 
 test('POS E2E: apertura de caja, búsqueda por código de barras, venta multipago con baja de stock, movimientos y arqueo', async () => {
   await withIsolatedDb(async () => {
@@ -412,13 +411,7 @@ test('POS: tickets de la sesión, anulación con reverso de cobro y stock, NC co
   });
 });
 
-test('POS: impresión térmica ESC/POS con pulso de cajón por TCP y respaldo sin impresora', async (t) => {
-  // PG Fase 1: print_jobs.payload_raw es TEXT y Postgres no admite el byte
-  // NUL del pulso ESC/POS (\\x1B\\x70\\x00…); pasa a bytea/encoding en Fase 2.
-  if (ENV.DB_DRIVER === 'pg') {
-    t.skip('ESC/POS payload_raw con NUL no representable en TEXT PG (Fase 2)');
-    return;
-  }
+test('POS: impresión térmica ESC/POS con pulso de cajón por TCP y respaldo sin impresora', async () => {
   await withIsolatedDb(async () => {
     const cajaId = cuentaRepo.create({ nombre: 'Caja Termica', tipo: 'caja', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
     const ubiId = ubicacionRepo.create({ codigo: 'LOC-POS-TM', nombre: 'Local Termica', tipo: 'interna' });
