@@ -10,6 +10,7 @@ export const MRP_MODELS = {
       costo_unidad: { type: 'REAL', notNull: true, default: 0 },
       minutos_por_unidad: { type: 'REAL', notNull: true, default: 0 },
       taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      centro_trabajo_id: { type: 'INTEGER', references: 'centros_trabajo(id)', onDelete: 'SET NULL' },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       depende_de_id: { type: 'INTEGER' },
       imagen_data: { type: 'TEXT', default: '', trim: false },
@@ -45,6 +46,7 @@ export const MRP_MODELS = {
       costo_unidad: { type: 'REAL', notNull: true, default: 0 },
       minutos_por_unidad: { type: 'REAL', notNull: true, default: 0 },
       taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      centro_trabajo_id: { type: 'INTEGER', references: 'centros_trabajo(id)', onDelete: 'SET NULL' },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       depende_de_id: { type: 'INTEGER' },
       imagen_data: { type: 'TEXT', default: '', trim: false },
@@ -264,6 +266,7 @@ export const MRP_MODELS = {
       descripcion: { type: 'TEXT', default: '' },
       orden_num: { type: 'INTEGER', notNull: true, default: 1 },
       taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      centro_trabajo_id: { type: 'INTEGER', references: 'centros_trabajo(id)', onDelete: 'SET NULL' },
       empleado_id: { type: 'INTEGER', references: 'empleados(id)', onDelete: 'SET NULL' },
       horas_trabajadas: { type: 'REAL', notNull: true, default: 0 },
       horas_estandar: { type: 'REAL', notNull: true, default: 0 },
@@ -334,6 +337,14 @@ export const MRP_MODELS = {
         enum: ['Vigente', 'Modificado', 'Revocado'],
       },
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      // Firma del firmante con su llave WebAuthn (passkey), además del sello
+      // Ed25519 de la empresa: assertion cruda verificable por terceros.
+      firmante_tipo: { type: 'TEXT', default: '' },
+      firmante_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      credencial_webauthn_id: { type: 'INTEGER', references: 'usuario_credenciales_webauthn(id)', onDelete: 'SET NULL' },
+      webauthn_authenticator_data: { type: 'TEXT', default: '', trim: false },
+      webauthn_client_data_json: { type: 'TEXT', default: '', trim: false },
+      webauthn_signature: { type: 'TEXT', default: '', trim: false },
     },
     constraints: ['UNIQUE(empresa_id, entidad_tipo, entidad_id, payload_hash)'],
     indexes: [

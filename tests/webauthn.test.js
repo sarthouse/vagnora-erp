@@ -7,6 +7,10 @@ import * as waSvc from '../src/modules/base/services/webauthnService.js';
 import { encryptSecret } from '../src/core/cryptoVault.js';
 import { generateTotpSecret } from '../src/modules/base/services/totpService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
+import { MODELS } from '../src/db/models.js';
+import * as prodInventarioSvc from '../src/modules/inventario/services/productoService.js';
+import { defaultProduccionService } from '../src/modules/mrp/services/produccionService.js';
+import { defaultSelloService } from '../src/modules/mrp/services/selloService.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 
@@ -164,5 +168,56 @@ test('WebAuthn: registro de passkey, login 2FA, anti-clonación y passwordless',
     // Revocar la credencial la deja inutilizable.
     assert.equal(waSvc.revocarCredencial(userId, alta.id), true);
     assert.equal(waSvc.contarCredencialesUsuario(userId), 0);
+  });
+});
+
+test('Firma por firmante: sello de orden firmado con passkey del usuario', async () => {
+  await withIsolatedDb(() => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_firma', nombre: 'Admin Firma', password: 'Password123!' });
+    const pltId = prodInventarioSvc.createPlantilla({
+      nombre: 'Zapato Firma', codigo: 'ZF', udm: 'pares', se_fabrica: true, se_compra: false, se_vende: true, costo: 500, precio: 1500,
+    });
+    const prod = prodInventarioSvc.listProductos({ plantilla_id: pltId })[0];
+    const ordenId = defaultProduccionService.createOrden({
+      plantilla_id: pltId, fecha_inicio: '2026-01-01',
+      lineas: [{ producto_id: prod.id, cantidad: 10 }],
+    }, admin.user);
+
+    const auth = crearAuthVirtual();
+    const opcionesReg = waSvc.opcionesRegistroWebauthn({ id: admin.user.id, username: 'admin_firma', nombre: 'Admin Firma' }, reqFake);
+    const alta = waSvc.verificarRegistroWebauthn(
+      { id: admin.user.id },
+      { challengeId: opcionesReg.challengeId, credential: registroDe(auth, waSvc.b64urlToBuffer(opcionesReg.options.challenge)), nombre: 'Llave admin' },
+      reqFake
+    );
+
+    const opcionesFirma = defaultSelloService.opcionesFirmaPasskey({
+      entidadTipo: 'orden_produccion', entidadId: ordenId, user: admin.user, req: reqFake,
+    });
+    const asercion = asercionDe(auth, waSvc.b64urlToBuffer(opcionesFirma.options.challenge), { signCount: 1 });
+    const sello = defaultSelloService.firmarConPasskey({
+      entidadTipo: 'orden_produccion',
+      entidadId: ordenId,
+      user: admin.user,
+      challengeId: opcionesFirma.challengeId,
+      assertion: asercion,
+    });
+    assert.equal(sello.firmante_tipo, 'usuario');
+    assert.equal(Number(sello.firmante_id), Number(admin.user.id));
+    assert.equal(Number(sello.credencial_webauthn_id), Number(alta.id));
+    assert.ok(sello.webauthn_signature);
+
+    const verif = defaultSelloService.verificarSello(sello.id, admin.user);
+    assert.equal(verif.vigente, true);
+    assert.equal(verif.firma_valida, true);
+    assert.equal(verif.firma_webauthn_valida, true);
+
+    // Manipulación posterior: el sello dual deja de coincidir.
+    const ordenLineaRepo = new BaseRepository({ model: MODELS.orden_lineas });
+    const linea = ordenLineaRepo.query().where('orden_id', ordenId).get();
+    ordenLineaRepo.update(linea.id, { cantidad: 999 });
+    const trasManipular = defaultSelloService.verificarSello(sello.id, admin.user);
+    assert.equal(trasManipular.payload_coincide, false);
+    assert.equal(trasManipular.vigente, false);
   });
 });

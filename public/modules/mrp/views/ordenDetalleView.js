@@ -6,10 +6,11 @@ import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { mountViewSchema, createModal, renderGanttChart, showConfirmModal, showFormModal, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs } from '../../../lib/customFieldsHelper.js';
 import { copiarFilasComoImagen } from '../../../lib/engine/sheetExport.js';
+import { opcionesPublicKeyDesdeServidor, credencialAJson } from '../../../lib/webauthnClient.js';
 
 export async function renderOrdenDetalleView({ id }) {
   const root = document.getElementById('app-view');
-  const [detail, talleresResp, operaciones, compras, planCuentas, ordenCfDefs, empleados, selloOrden] = await Promise.all([
+  const [detail, talleresResp, operaciones, compras, planCuentas, ordenCfDefs, empleados, selloOrden, centrosTrabajo, waCredenciales] = await Promise.all([
     api(`/api/ordenes/${id}`),
     api('/api/contactos?es_taller=1').catch(() => []),
     api('/api/operaciones-stock').catch(() => []),
@@ -18,6 +19,8 @@ export async function renderOrdenDetalleView({ id }) {
     fetchCustomFieldDefs('ordenes_produccion'),
     api('/api/nomina/empleados').catch(() => []),
     api(`/api/mrp/ordenes/${id}/sello`).catch(() => null),
+    api('/api/centros-trabajo').catch(() => []),
+    api('/api/auth/webauthn/credentials').catch(() => []),
   ]);
   const talleres = Array.isArray(talleresResp) ? talleresResp : (talleresResp?.items || talleresResp?.rows || []);
 
@@ -85,11 +88,29 @@ export async function renderOrdenDetalleView({ id }) {
     </div>
   ` : '';
 
+  const firmarOrdenConPasskey = async () => {
+    if (!window.PublicKeyCredential) { toast('Este navegador no soporta llaves de seguridad (WebAuthn).', true); return; }
+    try {
+      const { challengeId, options } = await api('/api/mrp/sellos/firmar/options', {
+        method: 'POST',
+        body: JSON.stringify({ entidad_tipo: 'orden_produccion', entidad_id: Number(id) }),
+      });
+      const cred = await navigator.credentials.get({ publicKey: opcionesPublicKeyDesdeServidor(options) });
+      if (!cred) return;
+      await api('/api/mrp/sellos/firmar/verify', {
+        method: 'POST',
+        body: JSON.stringify({ entidad_tipo: 'orden_produccion', entidad_id: Number(id), challengeId, assertion: credencialAJson(cred) }),
+      });
+      toast('Orden firmada con tu llave de seguridad');
+      await renderOrdenDetalleView({ id });
+    } catch (err) { toast(err.message || 'No se pudo firmar con la llave', true); }
+  };
+
   mountViewSchema(root, {
     entity: 'ordenes_produccion',
     breadcrumb: { label: 'Volver a Órdenes', href: '/ordenes' },
     title: `${orden.codigo} — ${orden.plantilla_nombre}`,
-    subtitle: `Receta: ${esc(orden.receta_nombre || 'Activa')} · Inicio: ${esc(orden.fecha_inicio)} · Objetivo: ${esc(orden.fecha_objetivo || '-')}${orden.lote_personalizado ? ` · Lote ${esc(orden.lote_personalizado)}` : ''}${selloOrden ? ` · Sello ${selloOrden.vigente ? 'vigente' : 'modificado tras sellar'} (${esc(String(selloOrden.payload_hash || '').slice(0, 8))})` : ''}`,
+    subtitle: `Receta: ${esc(orden.receta_nombre || 'Activa')} · Inicio: ${esc(orden.fecha_inicio)} · Objetivo: ${esc(orden.fecha_objetivo || '-')}${orden.lote_personalizado ? ` · Lote ${esc(orden.lote_personalizado)}` : ''}${selloOrden ? ` · Sello ${selloOrden.vigente ? 'vigente' : 'modificado tras sellar'} (${esc(String(selloOrden.payload_hash || '').slice(0, 8))})${selloOrden.credencial_webauthn_id ? ` · Firmado con llave ${selloOrden.firma_webauthn_valida === false ? 'inválida' : 'válida'}` : ''}` : ''}`,
     badge: {
       text: orden.estado,
       className: orden.estado === ESTADOS_ORDEN.COMPLETADA ? 'badge-ok' : orden.estado === ESTADOS_ORDEN.EN_PROCESO ? 'badge-warn' : orden.estado === ESTADOS_ORDEN.CANCELADA ? 'badge-cancelado' : 'badge-confirmado',
@@ -116,6 +137,10 @@ export async function renderOrdenDetalleView({ id }) {
           }
         },
       },
+      ...(Array.isArray(waCredenciales) && waCredenciales.length ? [{
+        label: 'Firmar con llave',
+        onClick: () => firmarOrdenConPasskey(),
+      }] : []),
       ...(Number(orden.cantidad_pendiente ?? orden.cantidad) > 0 ? [{
         label: '+ Ingresar Terminado',
         onClick: () => {
@@ -415,6 +440,7 @@ export async function renderOrdenDetalleView({ id }) {
 
       const buildEtapaPayload = (e) => ({
         taller_id: e.taller_id || null,
+        centro_trabajo_id: e.centro_trabajo_id || null,
         empleado_id: e.empleado_id || null,
         horas_trabajadas: Number(e.horas_trabajadas) || 0,
         plan_cuenta_id: e.plan_cuenta_id || null,
@@ -447,6 +473,15 @@ export async function renderOrdenDetalleView({ id }) {
             options: [{ value: '', label: '-- Sin taller --' }, ...talleres.map(t => ({ value: String(t.id), label: t.nombre }))],
             getValue: (e) => (e.taller_id ? String(e.taller_id) : ''),
             parse: (v) => (v ? Number(v) : null),
+          },
+          {
+            key: 'centro_trabajo_id',
+            label: 'Centro',
+            type: 'select',
+            options: [{ value: '', label: '-- Sin centro --' }, ...(centrosTrabajo || []).map(c => ({ value: String(c.id), label: `${c.nombre}${c.tipo === 'taller' ? ' (taller)' : ''}` }))],
+            getValue: (e) => (e.centro_trabajo_id ? String(e.centro_trabajo_id) : ''),
+            parse: (v) => (v ? Number(v) : null),
+            render: (e) => e.centro_nombre ? esc(e.centro_nombre) : '<span class="muted">Sin centro</span>',
           },
           {
             key: 'empleado_id',

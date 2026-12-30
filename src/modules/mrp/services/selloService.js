@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
+import { defaultWebauthnService } from '../../base/services/webauthnService.js';
 import {
   ALGORITMO_SELLO,
   ESTADOS_SELLO,
@@ -71,6 +72,7 @@ export class SelloService {
     this.operacionRepo = deps.operacionRepo || new BaseRepository({ model: MODELS.operaciones_stock });
     this.operacionLineaRepo = deps.operacionLineaRepo || new BaseRepository({ model: MODELS.operacion_stock_lineas });
     this.comunicacionRepo = deps.comunicacionRepo || new BaseRepository({ model: MODELS.comunicaciones_oficiales });
+    this.webauthnService = deps.webauthnService || defaultWebauthnService;
     this.bus = deps.bus || domainBus;
   }
 
@@ -206,14 +208,29 @@ export class SelloService {
     return { clave, hash, firma };
   }
 
-  _sellar(entidadTipo, entidadId, payload, merkle, user = null) {
+  _payloadPorEntidad(entidadTipo, entidadId) {
+    if (entidadTipo === ENTIDADES_SELLABLES.ORDEN_PRODUCCION) return this.payloadOrden(entidadId);
+    if (entidadTipo === ENTIDADES_SELLABLES.ORDEN_ETAPA_RECEPCION) return this.payloadRecepcionEtapa(entidadId);
+    if (entidadTipo === ENTIDADES_SELLABLES.COMUNICACION_OFICIAL) return this.payloadComunicacion(entidadId);
+    return this.payloadOperacion(entidadId);
+  }
+
+  _sellar(entidadTipo, entidadId, payload, merkle, user = null, extraFirmante = null) {
     const { clave, hash, firma } = this._firmar(payload, user);
     const existente = this.selloRepo.query()
       .where('entidad_tipo', entidadTipo)
       .where('entidad_id', Number(entidadId))
       .where('payload_hash', hash)
       .get();
-    if (existente) return existente;
+    if (existente) {
+      // Sello de empresa ya vigente para este payload: la firma del firmante
+      // (passkey) se le adjunta sin crear un sello nuevo.
+      if (extraFirmante?.credencial_webauthn_id) {
+        this.selloRepo.update(existente.id, extraFirmante, user);
+        return this.selloRepo.findById(existente.id);
+      }
+      return existente;
+    }
     const id = this.selloRepo.create({
       entidad_tipo: entidadTipo,
       entidad_id: Number(entidadId),
@@ -224,6 +241,12 @@ export class SelloService {
       merkle_root: merkle || '',
       estado: ESTADOS_SELLO.VIGENTE,
       usuario_id: user?.id ? Number(user.id) : null,
+      firmante_tipo: extraFirmante?.firmante_tipo || '',
+      firmante_id: extraFirmante?.firmante_id || null,
+      credencial_webauthn_id: extraFirmante?.credencial_webauthn_id || null,
+      webauthn_authenticator_data: extraFirmante?.webauthn_authenticator_data || '',
+      webauthn_client_data_json: extraFirmante?.webauthn_client_data_json || '',
+      webauthn_signature: extraFirmante?.webauthn_signature || '',
     }, user);
     const sello = this.selloRepo.findById(id);
     try {
@@ -283,6 +306,54 @@ export class SelloService {
     return this._sellar(ENTIDADES_SELLABLES.OPERACION_STOCK, operacionId, payload, merkle, user);
   }
 
+  // Firma del firmante con su passkey: el desafío WebAuthn es el hash del
+  // payload, así la assertion queda ligada al documento exacto a sellar.
+  opcionesFirmaPasskey({ entidadTipo, entidadId, user = null, req = null } = {}) {
+    const { payload } = this._payloadPorEntidad(entidadTipo, entidadId);
+    const hash = sha256Hex(canonicalJson(payload));
+    const { challengeId, challengeBuf, rpId, origin } = this.webauthnService.crearDesafioFirma({
+      usuarioId: Number(user?.id) || 0,
+      payloadHashHex: hash,
+      req,
+    });
+    return {
+      challengeId,
+      payload_hash: hash,
+      options: {
+        challenge: challengeBuf.toString('base64url'),
+        rpId,
+        origin,
+        timeout: 60000,
+        userVerification: 'required',
+        allowCredentials: this.webauthnService.credencialesParaPermitir(user?.id),
+      },
+    };
+  }
+
+  firmarConPasskey({ entidadTipo, entidadId, user = null, challengeId, assertion } = {}) {
+    const { payload, merkle } = this._payloadPorEntidad(entidadTipo, entidadId);
+    const hashEsperado = sha256Hex(canonicalJson(payload));
+    const verif = this.webauthnService.verificarAssertionWebauthn({
+      challengeId,
+      assertion,
+      purpose: 'sign',
+      requireUV: true,
+    });
+    if (Number(verif.usuarioId) !== Number(user?.id)) throw badRequest('La firma no pertenece al usuario en sesión.');
+    if (String(verif.challengeHex || '').toLowerCase() !== hashEsperado.toLowerCase()) {
+      throw badRequest('El documento cambió desde que iniciaste la firma. Volvé a intentarlo.');
+    }
+    const resp = assertion?.response || {};
+    return this._sellar(entidadTipo, entidadId, payload, merkle, user, {
+      firmante_tipo: 'usuario',
+      firmante_id: Number(user.id),
+      credencial_webauthn_id: Number(verif.credencialId),
+      webauthn_authenticator_data: String(resp.authenticatorData || ''),
+      webauthn_client_data_json: String(resp.clientDataJSON || ''),
+      webauthn_signature: String(resp.signature || ''),
+    });
+  }
+
   listSellos({ entidad_tipo, entidad_id } = {}) {
     const qb = this.selloRepo.query().orderBy('id', 'DESC');
     if (entidad_tipo) qb.where('entidad_tipo', entidad_tipo);
@@ -294,16 +365,7 @@ export class SelloService {
   verificarSello(selloId, user = null) {
     const sello = this.selloRepo.findById(Number(selloId));
     if (!sello) return null;
-    let payload;
-    if (sello.entidad_tipo === ENTIDADES_SELLABLES.ORDEN_PRODUCCION) {
-      payload = this.payloadOrden(sello.entidad_id).payload;
-    } else if (sello.entidad_tipo === ENTIDADES_SELLABLES.ORDEN_ETAPA_RECEPCION) {
-      payload = this.payloadRecepcionEtapa(sello.entidad_id).payload;
-    } else if (sello.entidad_tipo === ENTIDADES_SELLABLES.COMUNICACION_OFICIAL) {
-      payload = this.payloadComunicacion(sello.entidad_id).payload;
-    } else {
-      payload = this.payloadOperacion(sello.entidad_id).payload;
-    }
+    const { payload } = this._payloadPorEntidad(sello.entidad_tipo, sello.entidad_id);
     const canonico = canonicalJson(payload);
     const hashActual = sha256Hex(canonico);
     const coincide = hashActual === sello.payload_hash;
@@ -316,7 +378,15 @@ export class SelloService {
       });
       firmaValida = crypto.verify(null, Buffer.from(canonico, 'utf8'), publica, Buffer.from(sello.firma, 'base64'));
     } catch { firmaValida = false; }
-    const vigente = coincide && firmaValida && sello.estado !== ESTADOS_SELLO.REVOCADO;
+    let firmaWebauthnValida = null;
+    if (sello.credencial_webauthn_id) {
+      firmaWebauthnValida = this.webauthnService.verificarFirmaDeCredencial(Number(sello.credencial_webauthn_id), {
+        authenticatorData: sello.webauthn_authenticator_data || '',
+        clientDataJSON: sello.webauthn_client_data_json || '',
+        signature: sello.webauthn_signature || '',
+      });
+    }
+    const vigente = coincide && firmaValida && firmaWebauthnValida !== false && sello.estado !== ESTADOS_SELLO.REVOCADO;
     if (!vigente && sello.estado === ESTADOS_SELLO.VIGENTE) {
       this.selloRepo.update(sello.id, { estado: ESTADOS_SELLO.MODIFICADO }, user);
     }
@@ -324,6 +394,7 @@ export class SelloService {
       ...this.selloRepo.findById(sello.id),
       payload_coincide: coincide,
       firma_valida: firmaValida,
+      firma_webauthn_valida: firmaWebauthnValida,
       vigente,
       payload_hash_actual: hashActual,
     };

@@ -377,11 +377,43 @@ export class WebauthnService {
     }
     this.credRepo.update(Number(row.id), { sign_count: authData.signCount || 0, ultimo_uso_en: new Date().toISOString() });
     desafios.delete(String(challengeId));
-    return { usuarioId: Number(row.usuario_id), credencialId: Number(row.id) };
+    return { usuarioId: Number(row.usuario_id), credencialId: Number(row.id), challengeHex: ch.challengeBuf.toString('hex') };
   } catch (e) {
     fallarDesafio(challengeId);
     throw e;
   }
+  }
+
+  credencialesParaPermitir(usuarioId) {
+    if (!usuarioId) return [];
+    return this.credRepo.query().where('usuario_id', Number(usuarioId)).where('activo', 1).all()
+      .map((c) => ({ id: c.credential_id, transports: safeParseArr(c.transports_json) }));
+  }
+
+  // Desafío de firma: el challenge ES el hash del payload a firmar, así la
+  // assertion queda criptográficamente ligada al documento exacto.
+  crearDesafioFirma({ usuarioId, payloadHashHex, req }) {
+    const { rpId, origin } = rpYOrigenDesdeReq(req);
+    const challengeBuf = Buffer.from(String(payloadHashHex || ''), 'hex');
+    if (challengeBuf.length !== 32) throw new Error('payloadHashHex debe ser un SHA-256 hex (64 caracteres).');
+    const id = crypto.randomBytes(24).toString('hex');
+    desafios.set(id, { usuarioId: Number(usuarioId), purpose: 'sign', rpId, origin, challengeBuf, exp: Date.now() + DESAFIO_TTL_MS, intentos: DESAFIO_MAX_INTENTOS });
+    return { challengeId: id, challengeBuf, rpId, origin };
+  }
+
+  // Re-verifica una assertion ya registrada (para auditoría de sellos):
+  // devuelve true solo si la firma valida con la clave pública de la credencial.
+  verificarFirmaDeCredencial(credencialId, { authenticatorData = '', clientDataJSON = '', signature = '' } = {}) {
+    try {
+      const row = this.credRepo.findById(Number(credencialId));
+      if (!row) return false;
+      const keyObject = crypto.createPublicKey({ key: Buffer.from(String(row.clave_publica_spki || ''), 'base64'), format: 'der', type: 'spki' });
+      const signed = Buffer.concat([
+        b64urlToBuffer(authenticatorData),
+        crypto.createHash('sha256').update(b64urlToBuffer(clientDataJSON)).digest(),
+      ]);
+      return verificarFirmaWebauthn(Number(row.algoritmo || -7), keyObject, signed, b64urlToBuffer(signature));
+    } catch { return false; }
   }
 }
 
@@ -395,3 +427,6 @@ export const verificarRegistroWebauthn = (...args) => defaultWebauthnService.ver
 export const crearDesafioLoginWebauthn = (...args) => defaultWebauthnService.crearDesafioLoginWebauthn(...args);
 export const opcionesLoginWebauthn = (...args) => defaultWebauthnService.opcionesLoginWebauthn(...args);
 export const verificarAssertionWebauthn = (...args) => defaultWebauthnService.verificarAssertionWebauthn(...args);
+export const crearDesafioFirma = (...args) => defaultWebauthnService.crearDesafioFirma(...args);
+export const credencialesParaPermitir = (...args) => defaultWebauthnService.credencialesParaPermitir(...args);
+export const verificarFirmaDeCredencial = (...args) => defaultWebauthnService.verificarFirmaDeCredencial(...args);
