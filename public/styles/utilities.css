@@ -218,7 +218,7 @@
 
 .sx-d6c6d5 { text-align:center; margin-top:12px; }
 
-.sx-89cc90 { background:none; border:none; color:var(--color-primary,var(--color-blue)); cursor:pointer; font-size: var(--fs-sm); text-decoration:underline; }
+.sx-89cc90 { background:none; border:none; color:var(--accent); cursor:pointer; font-size: var(--fs-md); font-weight:600; text-decoration:underline; }
 
 .sx-b26cd7 { margin-top:14px; padding:10px 12px; border-radius:var(--radius-md); background:var(--color-bg); font-size: var(--fs-xs); color:var(--muted,var(--color-muted)); }
 
