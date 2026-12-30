@@ -1,0 +1,113 @@
+import { Worker } from 'node:worker_threads';
+import { convertirPlaceholders } from './dialect.js';
+
+/**
+ * Fachada síncrona de Postgres con la misma superficie que `node:sqlite`
+ * (prepare().get/all/run + exec), para que BaseRepository y los ~3.000 call
+ * sites no cambien al activar DB_DRIVER=pg (Fase 1, §6). El hilo principal
+ * bloquea en Atomics.wait mientras el worker (pgWorker.mjs) ejecuta.
+ * - `?` se traduce a `$n` acá (la capa repo ya convierte; esto cubre el SQL
+ *   directo de migraciones/servicios y es no-op si ya viene convertido).
+ * - run() devuelve { changes, lastInsertRowid } como node:sqlite
+ *   (changes = rowCount; lastInsertRowid desde RETURNING id cuando viene).
+ * - isTransaction refleja BEGIN/COMMIT/ROLLBACK ejecutados, igual que la
+ *   propiedad homónima de DatabaseSync que usa BaseRepository.transaction().
+ */
+const BUF_BYTES = 32 * 1024 * 1024;
+const TIMEOUT_MS = 120_000;
+
+function actualizarTx(sql) {
+  const t = String(sql || '').trim().toUpperCase();
+  if (/^BEGIN\b/.test(t)) return true;
+  if (/^COMMIT\b/.test(t)) return false;
+  if (/^ROLLBACK\s+TO\b/.test(t)) return null; // savepoint: sigue en transacción
+  if (/^ROLLBACK\b/.test(t)) return false;
+  return null;
+}
+
+export class PgConnection {
+  constructor(connectionString) {
+    this.ctrlSab = new SharedArrayBuffer(16);
+    this.bufSab = new SharedArrayBuffer(BUF_BYTES);
+    Atomics.store(new Int32Array(this.ctrlSab), 0, -1);
+    this.ctrl = new Int32Array(this.ctrlSab);
+    this.buf = new Uint8Array(this.bufSab);
+    this.enc = new TextEncoder();
+    this.dec = new TextDecoder();
+    this.enTransaccion = false;
+    this.errorWorker = null;
+    this.worker = new Worker(new URL('./pgWorker.mjs', import.meta.url), {
+      workerData: { ctrlSab: this.ctrlSab, bufSab: this.bufSab, connectionString },
+    });
+    this.worker.on('error', (err) => { this.errorWorker = err; });
+    this.esperarLibre();
+  }
+
+  get isTransaction() {
+    return this.enTransaccion;
+  }
+
+  esperarLibre() {
+    const hasta = Date.now() + TIMEOUT_MS;
+    while (Atomics.load(this.ctrl, 0) !== 0) {
+      if (this.errorWorker) throw this.errorWorker;
+      if (Date.now() > hasta) throw new Error('Postgres: timeout esperando al worker de conexión (revisá DATABASE_URL/PG* y que el servidor esté arriba)');
+      Atomics.wait(this.ctrl, 0, Atomics.load(this.ctrl, 0), 200);
+    }
+  }
+
+  llamar(sql, params = []) {
+    this.esperarLibre();
+    const bytes = this.enc.encode(JSON.stringify({ sql, params }));
+    if (bytes.byteLength > this.buf.byteLength) throw new Error('Postgres: pedido supera el buffer de la fachada');
+    this.buf.set(bytes);
+    Atomics.store(this.ctrl, 1, bytes.byteLength);
+    Atomics.store(this.ctrl, 0, 1);
+    Atomics.notify(this.ctrl, 0);
+    const hasta = Date.now() + TIMEOUT_MS;
+    while (Atomics.load(this.ctrl, 0) === 1) {
+      if (this.errorWorker) throw this.errorWorker;
+      if (Date.now() > hasta) throw new Error(`Postgres: timeout ejecutando consulta: ${String(sql).slice(0, 80)}`);
+      Atomics.wait(this.ctrl, 0, 1, 250);
+    }
+    const estado = Atomics.load(this.ctrl, 0);
+    if (estado !== 2 && estado !== 3) throw new Error(`Postgres: respuesta inesperada del worker (estado ${estado})`);
+    const salida = JSON.parse(this.dec.decode(this.buf.subarray(0, Atomics.load(this.ctrl, 1))));
+    Atomics.store(this.ctrl, 2, 1);
+    Atomics.notify(this.ctrl, 2);
+    if (estado === 3 || salida.error) {
+      const err = new Error(salida.error || 'error desconocido de Postgres');
+      err.sql = String(sql).slice(0, 300);
+      throw err;
+    }
+    return salida;
+  }
+
+  prepare(sql) {
+    const sqlPg = convertirPlaceholders(String(sql), 'pg');
+    const self = this;
+    return {
+      all(...params) { return self.llamar(sqlPg, params).rows; },
+      get(...params) { return self.llamar(sqlPg, params).rows[0]; },
+      run(...params) {
+        const r = self.llamar(sqlPg, params);
+        const idPrimero = r.rows[0]?.id;
+        return { changes: r.rowCount, lastInsertRowid: idPrimero != null ? Number(idPrimero) : null };
+      },
+    };
+  }
+
+  exec(sql) {
+    // BEGIN IMMEDIATE es sintaxis SQLite (adquiere lock de escritura ya):
+    // en Postgres el BEGIN simple es el equivalente en la conexión serializada.
+    const normalizado = String(sql).replace(/^\s*BEGIN\s+IMMEDIATE\b/i, 'BEGIN');
+    const r = this.llamar(normalizado, []);
+    const tx = actualizarTx(normalizado);
+    if (tx !== null) this.enTransaccion = tx;
+    return r;
+  }
+
+  close() {
+    try { this.worker.terminate(); } catch { /* ignore */ }
+  }
+}

@@ -39,6 +39,11 @@ export function valorClaveJson(clave, driver = driverActual()) {
   return driver === 'pg' ? k : `$.${k}`;
 }
 
+/** Máximo escalar de dos valores: `MAX(col, ?)` (SQLite) vs `GREATEST(col, ?)` (Postgres). */
+export function maximoSql(columna, driver = driverActual()) {
+  return driver === 'pg' ? `GREATEST(${columna}, ?)` : `MAX(${columna}, ?)`;
+}
+
 /** Expresión SQL de “ahora” para defaults/escrituras: `datetime('now')` vs `CURRENT_TIMESTAMP`. */
 export function ahoraSql(driver = driverActual()) {
   return driver === 'pg' ? 'CURRENT_TIMESTAMP' : "datetime('now')";

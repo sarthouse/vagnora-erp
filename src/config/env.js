@@ -118,6 +118,12 @@ export const ENV = {
   DB_DIR: process.env.DB_DIR ? path.resolve(ROOT_DIR, process.env.DB_DIR) : '',
   DB_SLOW_QUERY_MS: (() => { const n = Number(process.env.DB_SLOW_QUERY_MS); return Number.isFinite(n) && n >= 0 ? n : 200; })(),
   DB_DRIVER: String(process.env.DB_DRIVER || '').trim().toLowerCase() === 'pg' ? 'pg' : 'sqlite',
+  // Fase 1 PG (§6): credenciales solo por entorno. DATABASE_URL es la base
+  // servidor (host/puerto/usuario/clave); cada base de la app se llama
+  // PG_DB_PREFIX + nombre (una base por cliente, como el archivo .sqlite).
+  DATABASE_URL: String(process.env.DATABASE_URL || '').trim(),
+  PG_DB_PREFIX: String(process.env.PG_DB_PREFIX || 'vagnora_').trim(),
+  PG_MAINTENANCE_DB: String(process.env.PG_MAINTENANCE_DB || 'postgres').trim() || 'postgres',
   IS_TEST: Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === 'test',
   NODE_ENV: String(process.env.NODE_ENV || '').trim().toLowerCase(),
   COOKIE_SECURE: String(process.env.COOKIE_SECURE || '').toLowerCase() === 'true',

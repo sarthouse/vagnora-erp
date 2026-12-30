@@ -5,7 +5,7 @@ import { getWritableColumns, validateAgainstModel } from './schemaBuilder.js';
 import { QueryBuilder } from './QueryBuilder.js';
 import { parseCustomFields, validateAndMergeCustomFieldsForDb } from './customFields.js';
 import { getActiveEmpresaId } from './empresaContext.js';
-import { convertirPlaceholders } from '../db/dialect.js';
+import { convertirPlaceholders, maximoSql } from '../db/dialect.js';
 import { envolverStatement } from '../db/queryStats.js';
 
 // Correlación de auditoría: agrupa los cambios de una operación compuesta
@@ -649,7 +649,7 @@ export class BaseRepository {
     const emp = this._empresaWhereClause();
     const setUpdated = Boolean(this.columns?.includes('updated_at'));
     const ahora = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    const sql = `UPDATE ${this.table} SET ${columna} = MAX(${columna}, ?) + 1${setUpdated ? ', updated_at = ?' : ''} WHERE ${this.primaryKey} = ?${emp.sql} RETURNING ${columna}`;
+    const sql = `UPDATE ${this.table} SET ${columna} = ${maximoSql(columna)} + 1${setUpdated ? ', updated_at = ?' : ''} WHERE ${this.primaryKey} = ?${emp.sql} RETURNING ${columna}`;
     const params = setUpdated
       ? [piso, ahora, Number(id), ...emp.params]
       : [piso, Number(id), ...emp.params];
@@ -662,7 +662,7 @@ export class BaseRepository {
     const emp = this._empresaWhereClause();
     const setUpdated = Boolean(this.columns?.includes('updated_at'));
     const ahora = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    const sql = `UPDATE ${this.table} SET ${columna} = MAX(${columna}, ?)${setUpdated ? ', updated_at = ?' : ''} WHERE ${this.primaryKey} = ?${emp.sql}`;
+    const sql = `UPDATE ${this.table} SET ${columna} = ${maximoSql(columna)}${setUpdated ? ', updated_at = ?' : ''} WHERE ${this.primaryKey} = ?${emp.sql}`;
     const params = setUpdated
       ? [minimo, ahora, Number(id), ...emp.params]
       : [minimo, Number(id), ...emp.params];
