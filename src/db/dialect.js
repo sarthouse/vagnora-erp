@@ -27,7 +27,10 @@ export function placeholders(cantidad, driver = driverActual()) {
 
 /** Expresión de extracción de clave JSON: `json_extract(col, ?)` vs `col ->> ?`. */
 export function expresionJsonSql(columna, driver = driverActual()) {
-  return driver === 'pg' ? `${columna} ->> ?` : `json_extract(${columna}, ?)`;
+  // En PG el operador ->> exige json/jsonb a la izquierda: las columnas JSON
+  // viajan como TEXT en fase 1, así que van con cast (NULL se conserva NULL;
+  // un texto que no es JSON válido lanza error en PG, donde SQLite devuelve NULL).
+  return driver === 'pg' ? `(${columna})::jsonb ->> ?` : `json_extract(${columna}, ?)`;
 }
 
 /** Parámetro de clave JSON según dialecto: `$.clave` (SQLite) vs `clave` (Postgres). */

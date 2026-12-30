@@ -29,7 +29,7 @@ test('QueryBuilder.whereJson: json_extract en sqlite y ->> en pg, mismo contrato
     ENV.DB_DRIVER = 'pg';
     const pgQb = new QueryBuilder(db, 'contactos').select('id').whereJson('custom_fields_json', 'color', 'rojo');
     const sqlPg = pgQb.toSelectSql();
-    assert.match(sqlPg.sql, /custom_fields_json ->> \? = \?/);
+    assert.match(sqlPg.sql, /custom_fields_json\)::jsonb ->> \? = \?/);
     assert.deepEqual(sqlPg.params, ['color', 'rojo']);
   } finally {
     ENV.DB_DRIVER = previo;
