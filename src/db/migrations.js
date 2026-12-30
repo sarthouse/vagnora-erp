@@ -9,7 +9,7 @@ import {
   extraerIdsMpPreferenciaDesdeMeta,
 } from '../modules/woocommerce/services/mpMeta.js';
 import { BaseRepository } from '../core/BaseRepository.js';
-import { ahoraSql, columnasDeTabla, existeTabla, listarTablas } from './dialect.js';
+import { ahoraSql, columnasDeTabla, driverActual, existeTabla, listarTablas } from './dialect.js';
 
 const AHORA_SQL = ahoraSql();
 
@@ -215,10 +215,15 @@ function normalizeLegacyGroupPermissions(db) {
 }
 
 function reconcileStockQuantsSchemaAndReserves(db) {
-  const idxRow = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_quants_prod_ubic_lote_uniq'").get();
+  const esPg = driverActual() === 'pg';
+  const idxRow = esPg
+    ? db.prepare("SELECT indexdef AS sql FROM pg_indexes WHERE indexname = 'idx_quants_prod_ubic_lote_uniq'").get()
+    : db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_quants_prod_ubic_lote_uniq'").get();
   if (idxRow?.sql && !idxRow.sql.includes('empresa_id')) {
     db.exec('DROP INDEX IF EXISTS idx_quants_prod_ubic_lote_uniq');
   }
+  // PG exige paréntesis extra en columnas-expresión de índice.
+  const exprLote = esPg ? '(COALESCE(lote_id, 0))' : 'COALESCE(lote_id, 0)';
   db.exec(`
     DELETE FROM stock_quants
     WHERE id NOT IN (
@@ -227,7 +232,7 @@ function reconcileStockQuantsSchemaAndReserves(db) {
       GROUP BY empresa_id, producto_id, ubicacion_id, COALESCE(lote_id, 0), COALESCE(TRIM(lote), '')
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_quants_prod_ubic_lote_uniq
-    ON stock_quants(empresa_id, producto_id, ubicacion_id, COALESCE(lote_id, 0), lote);
+    ON stock_quants(empresa_id, producto_id, ubicacion_id, ${exprLote}, lote);
   `);
 
   db.exec(`
@@ -309,10 +314,25 @@ function migrateCompositeUniqueTables(db) {
     { model: MODELS.ubicaciones, expected: 'UNIQUE(empresa_id, codigo)' },
   ];
   const pending = targets.filter(({ model, expected }) => {
+    if (driverActual() === 'pg') {
+      const row = db.prepare(
+        "SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = ? AND c.contype = 'u'",
+      ).all(model.table);
+      const normalizar = (s) => String(s || '').replace(/\s+/g, '');
+      return !row.some((r) => normalizar(r.def).includes(normalizar(expected)));
+    }
     const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?").get(model.table);
     return Boolean(row?.sql && !row.sql.includes(expected));
   });
   if (!pending.length) return;
+  if (driverActual() === 'pg') {
+    // Sin rebuilds PRAGMA en PG: la constraint UNIQUE faltante se agrega directo.
+    for (const { model, expected } of pending) {
+      const cols = /UNIQUE\(([^)]+)\)/.exec(expected)?.[1];
+      if (cols) db.exec(`ALTER TABLE ${model.table} ADD CONSTRAINT uq_${model.table}_mig UNIQUE (${cols})`);
+    }
+    return;
+  }
 
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('PRAGMA legacy_alter_table = ON');
@@ -1114,6 +1134,83 @@ export function normalizarCuentasTotalizadoras(db) {
  * En Postgres (§6) el equivalente es constraint/trigger diferido homólogo.
  */
 export function instalarTriggersIntegridad(db) {
+  if (driverActual() === 'pg') {
+    // Homólogo PG (§6): funciones PL/pgSQL + CREATE OR REPLACE TRIGGER, mismos mensajes.
+    db.exec(`
+      CREATE OR REPLACE FUNCTION trg_fn_asiento_confirmar_balanceado() RETURNS trigger AS $fn$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM asiento_lineas WHERE asiento_id = NEW.id)
+           OR ABS(COALESCE((SELECT SUM(debe) FROM asiento_lineas WHERE asiento_id = NEW.id), 0)
+                - COALESCE((SELECT SUM(haber) FROM asiento_lineas WHERE asiento_id = NEW.id), 0)) > 0.005 THEN
+          RAISE EXCEPTION 'Asiento desbalanceado: Debe != Haber (integridad DB)';
+        END IF;
+        RETURN NEW;
+      END;
+      $fn$ LANGUAGE plpgsql;
+      CREATE OR REPLACE FUNCTION trg_fn_asiento_linea_no_editar() RETURNS trigger AS $fn$
+      BEGIN
+        IF (SELECT estado FROM asientos WHERE id = OLD.asiento_id) <> 'Confirmado' THEN
+          RETURN NEW;
+        END IF;
+        IF NEW.debe IS DISTINCT FROM OLD.debe OR NEW.haber IS DISTINCT FROM OLD.haber OR NEW.asiento_id IS DISTINCT FROM OLD.asiento_id THEN
+          RAISE EXCEPTION 'Asiento confirmado inalterable: revertilo para corregirlo';
+        END IF;
+        RETURN NEW;
+      END;
+      $fn$ LANGUAGE plpgsql;
+      CREATE OR REPLACE FUNCTION trg_fn_asiento_linea_no_borrar() RETURNS trigger AS $fn$
+      BEGIN
+        IF (SELECT estado FROM asientos WHERE id = OLD.asiento_id) = 'Confirmado' THEN
+          RAISE EXCEPTION 'Asiento confirmado inalterable: revertilo para corregirlo';
+        END IF;
+        RETURN OLD;
+      END;
+      $fn$ LANGUAGE plpgsql;
+      CREATE OR REPLACE FUNCTION trg_fn_asiento_no_borrar_confirmado() RETURNS trigger AS $fn$
+      BEGIN
+        RAISE EXCEPTION 'Asiento confirmado inalterable: no se puede borrar';
+      END;
+      $fn$ LANGUAGE plpgsql;
+      CREATE OR REPLACE FUNCTION trg_fn_asiento_no_regresar_estado() RETURNS trigger AS $fn$
+      BEGIN
+        RAISE EXCEPTION 'Un asiento confirmado no vuelve a Borrador: revertilo';
+      END;
+      $fn$ LANGUAGE plpgsql;
+      CREATE OR REPLACE FUNCTION trg_fn_asiento_hash_no_editar() RETURNS trigger AS $fn$
+      BEGIN
+        IF NEW.hash_asiento IS DISTINCT FROM OLD.hash_asiento
+           OR NEW.hash_secuencia IS DISTINCT FROM OLD.hash_secuencia
+           OR NEW.hash_anterior IS DISTINCT FROM OLD.hash_anterior THEN
+          RAISE EXCEPTION 'La cadena hash de un asiento confirmado es inalterable';
+        END IF;
+        RETURN NEW;
+      END;
+      $fn$ LANGUAGE plpgsql;
+      CREATE OR REPLACE TRIGGER trg_asiento_confirmar_balanceado
+        BEFORE UPDATE OF estado ON asientos FOR EACH ROW
+        WHEN (NEW.estado = 'Confirmado' AND OLD.estado <> 'Confirmado')
+        EXECUTE FUNCTION trg_fn_asiento_confirmar_balanceado();
+      CREATE OR REPLACE TRIGGER trg_asiento_linea_no_editar
+        BEFORE UPDATE ON asiento_lineas FOR EACH ROW
+        EXECUTE FUNCTION trg_fn_asiento_linea_no_editar();
+      CREATE OR REPLACE TRIGGER trg_asiento_linea_no_borrar
+        BEFORE DELETE ON asiento_lineas FOR EACH ROW
+        EXECUTE FUNCTION trg_fn_asiento_linea_no_borrar();
+      CREATE OR REPLACE TRIGGER trg_asiento_no_borrar_confirmado
+        BEFORE DELETE ON asientos FOR EACH ROW
+        WHEN (OLD.estado = 'Confirmado')
+        EXECUTE FUNCTION trg_fn_asiento_no_borrar_confirmado();
+      CREATE OR REPLACE TRIGGER trg_asiento_no_regresar_estado
+        BEFORE UPDATE OF estado ON asientos FOR EACH ROW
+        WHEN (OLD.estado = 'Confirmado' AND NEW.estado NOT IN ('Confirmado', 'Revertido'))
+        EXECUTE FUNCTION trg_fn_asiento_no_regresar_estado();
+      CREATE OR REPLACE TRIGGER trg_asiento_hash_no_editar
+        BEFORE UPDATE OF hash_asiento, hash_secuencia, hash_anterior ON asientos FOR EACH ROW
+        WHEN (OLD.hash_asiento IS NOT NULL AND OLD.hash_asiento <> '')
+        EXECUTE FUNCTION trg_fn_asiento_hash_no_editar();
+    `);
+    return;
+  }
   // La definición puede evolucionar entre versiones: se recrean la de líneas y la de hash.
   db.exec('DROP TRIGGER IF EXISTS trg_asiento_linea_no_editar');
   db.exec('DROP TRIGGER IF EXISTS trg_asiento_hash_no_editar');
