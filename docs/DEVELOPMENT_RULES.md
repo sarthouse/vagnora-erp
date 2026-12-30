@@ -91,7 +91,7 @@
       filtro sin modelo.
     - **Dialecto e instrumentación:** todo `prepare` de `BaseRepository`/`QueryBuilder` pasa por su `_prepare`,
       que convierte placeholders (`?` → `$n`) y `whereJson` (`json_extract` → `->>`) vía `src/db/dialect.js`
-      según `DB_DRIVER` (`sqlite` default; `pg` activa la fachada síncrona sobre worker de
+      sobre PostgreSQL (`DB_DRIVER` es siempre `pg`; la fachada síncrona sobre worker de
       `src/db/pgFacade.js` — la única dependencia runtime del repo, el driver `pg` pineado a versión exacta,
       aceptada solo para la migración a PostgreSQL; no sumar otras) y registra la
       ejecución en `src/db/queryStats.js` (conteo por tipo, duración máxima y aviso `Consulta lenta` sobre
@@ -102,7 +102,7 @@
   `BaseRepository` o bajas en lote controladas.
 - Si un query necesita un operador o cláusula que `QueryBuilder` no soporta, extender `QueryBuilder.js` (con
   validación de identificadores) antes que escribir SQL crudo en un servicio.
-- **Propiedades ACID obligatorias en Base de Datos (`node:sqlite`)**:
+- **Propiedades ACID obligatorias en PostgreSQL**:
   - **Atomicidad:** Toda operación compuesta (documento + líneas + stock + asiento contable + `domainBus`) debe
     ejecutarse dentro de un único `repo.transaction(...)` (con `SAVEPOINT`s re-entrantes); si falla cualquier
     paso, se revierte todo.
@@ -112,9 +112,9 @@
     base** (check/trigger Debe=Haber) y ningún flujo puede postear en un período cerrado: invariantes siempre
     activas, no habilitables por configuración.
   - **Aislamiento:** Toda escritura transaccional corre bajo `BEGIN IMMEDIATE` en
-    `BaseRepository.transaction()` para serializar escrituras concurrentes en SQLite y evitar condiciones de
+    `BaseRepository.transaction()` para serializar escrituras concurrentes y evitar condiciones de
     carrera entre lectura y escritura.
-  - **Durabilidad:** Persistir siempre en SQLite (`WAL`) antes de dar por confirmada la operación y nunca
+  - **Durabilidad:** Persistir siempre en PostgreSQL antes de dar por confirmada la operación y nunca
     acoplar rollbacks locales a fallos post-commit de integraciones externas (ej. sync saliente a WooCommerce);
     las migraciones/seeds deben ser idempotentes y atómicas.
 
@@ -212,7 +212,7 @@
 
 ## 6. Verificación Obligatoria
 - Ejecutar `node --check <archivo>` sobre todo JS modificado.
-- Todo servicio migrado a clase POO debe sumar su test unitario sin SQLite (inyectando repositorios/servicios
+- Todo servicio migrado a clase POO debe sumar su test unitario sin base real (inyectando repositorios/servicios
   mockeados) en `tests/solid.test.js` validando reglas de negocio o contratos reales (no passthroughs
   triviales).
 - **Tests sin SQL crudo ni flakiness**: Prohibido usar `db.prepare(...)` o `db.exec(...)` en `tests/*.test.js`
@@ -220,7 +220,7 @@
   para verificar cifrado crudo en BD, `PRAGMA table_info` o tests en memoria del propio `QueryBuilder`.
   Reutilizar `assertValidPdf` (`tests/helpers/assertPdf.js`) para PDFs y evitar `setTimeout` fijos o fechas UTC
   sin `t.mock.timers`.
-- **Helper único de DB aislada**: todo test que necesite SQLite efímera debe usar `withIsolatedDb` de
+- **Helper único de DB aislada**: todo test que necesite una base efímera debe usar `withIsolatedDb` de
   `tests/helpers/isolatedDb.js`. Prohibido redefinir copias locales del helper (única excepción documentada:
   `seed.test.js`, que inyecta la conexión en el callback).
 - Ejecutar `node --test` y verificar que toda la suite pase sin errores antes de cerrar una tarea.
@@ -557,7 +557,7 @@
 - **Regla 14 — Cero Ciclos Bidireccionales entre Módulos**: Prohibidas las dependencias circulares entre
   `src/modules/<mod>/services/` (`A ↔ B`); las integraciones cruzadas se resuelven mediante capas compartidas,
   providers en `defaultModuleRegistry` o eventos síncronos en `domainBus`.
-- **Regla 15 — Propiedad de Modelos (`src/modules/<dominio>/models.js`)**: Las tablas SQLite se definen en el
+- **Regla 15 — Propiedad de Modelos (`src/modules/<dominio>/models.js`)**: Las tablas se definen en el
   módulo dueño (`src/modules/<dominio>/models.js`); `src/db/models.js` actúa únicamente como agregador
   retrocompatible (`<= 120` líneas).
 - **Regla 16 — Registro Único (`No Manual Central Wiring`)**: `src/routes/api.js` no debe importar `*Routes.js`
@@ -656,8 +656,7 @@
   fuentes ausentes): se omite esa fuente (patrón `ensureNumeroUnicoIndexes` / `backfillVinculosProductoTienda`).
   Las inserciones masivas de un backfill van por `BaseRepository.insertMany` (lotes), no fila por fila.
 - **Introspección por dialecto**: «qué columnas tiene esta tabla» y «existe esta tabla» se piden a
-  `src/db/dialect.js` (`columnasDeTabla`/`existeTabla`/`listarTablas`: `PRAGMA table_info`/`sqlite_master` en
-  SQLite, `information_schema` en Postgres) y el «ahora» SQL a `ahoraSql()`; prohibido sumar `PRAGMA table_info`
+  `src/db/dialect.js` (`columnasDeTabla`/`existeTabla`/`listarTablas` vía `information_schema`) y el «ahora» SQL a `ahoraSql()`; prohibido sumar introspección fuera de ahí
   nuevos fuera de ahí. Los ids nuevos se obtienen con `RETURNING <pk declarada>`, nunca `lastInsertRowid` fuera
   de los fallbacks sin PK de la capa repositorio.
 - **Por empresa**: cuando las tablas fuente son `scopedByEmpresa`, el backfill propaga `empresa_id` fila a

@@ -1,4 +1,3 @@
-import { DatabaseSync } from 'node:sqlite';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +11,7 @@ const defaultDbDir = path.join(__dirname, '..', '..', 'db');
 export const DB_DIR = ENV.DB_DIR
   ? (ENV.IS_TEST && ENV.DB_DIR === defaultDbDir ? path.join(os.tmpdir(), 'vagnora-erp-test-db') : ENV.DB_DIR)
   : (ENV.IS_TEST ? path.join(os.tmpdir(), 'vagnora-erp-test-db') : defaultDbDir);
+// Ruta legada (archivos .sqlite de origen): solo referencia para tooling/migración, el runtime ya no la usa.
 export const DB_PATH = path.join(DB_DIR, `${ENV.DEFAULT_DB}.sqlite`);
 
 fs.mkdirSync(DB_DIR, { recursive: true });
@@ -29,12 +29,13 @@ export function isValidDbName(name) {
   return typeof name === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(name);
 }
 
+/** Ruta legada de un archivo .sqlite (solo tooling de migración/importación). */
 export function getDbPath(name = ENV.DEFAULT_DB) {
   if (!isValidDbName(name)) throw new Error('Nombre de base de datos inválido (solo letras, números, - y _)');
   return path.join(DB_DIR, `${name}.sqlite`);
 }
 
-/** Nombre de la base PG de una base de la app (Fase 1: una base por cliente). */
+/** Nombre de la base PG de una base de la app (una base por cliente). */
 export function pgDatabaseName(name = ENV.DEFAULT_DB) {
   const limpio = String(name || '').replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase();
   return `${ENV.PG_DB_PREFIX}${limpio}`;
@@ -55,7 +56,7 @@ function connectionStringPara(baseDatosPg) {
     const pass = process.env.PGPASSWORD ? `:${encodeURIComponent(process.env.PGPASSWORD)}@` : '@';
     return `postgres://${encodeURIComponent(user)}${pass}${host}:${port}/${encodeURIComponent(baseDatosPg)}`;
   }
-  throw new Error('DB_DRIVER=pg requiere DATABASE_URL o PGUSER/PGPASSWORD/PGHOST en el entorno');
+  throw new Error('PostgreSQL requiere DATABASE_URL o PGUSER/PGPASSWORD/PGHOST en el entorno');
 }
 
 function conexionMantenimiento() {
@@ -122,10 +123,7 @@ export function listarBasesPg() {
 }
 
 function existeBaseDeApp(name) {
-  if (ENV.DB_DRIVER === 'pg') {
-    try { return pgExisteBase(pgDatabaseName(name)); } catch { return false; }
-  }
-  return fs.existsSync(getDbPath(name));
+  try { return pgExisteBase(pgDatabaseName(name)); } catch { return false; }
 }
 
 export function getCurrentDbName() {
@@ -153,20 +151,9 @@ export function getConnection(name = ENV.DEFAULT_DB) {
   const safeName = isValidDbName(name) ? name : ENV.DEFAULT_DB;
   if (pool.has(safeName)) return pool.get(safeName);
 
-  let conn;
-  if (ENV.DB_DRIVER === 'pg') {
-    const nombrePg = pgDatabaseName(safeName);
-    asegurarBasePg(nombrePg);
-    conn = new PgConnection(connectionStringPara(nombrePg));
-  } else {
-    const filePath = getDbPath(safeName);
-    conn = new DatabaseSync(filePath);
-    conn.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA foreign_keys = ON;
-      PRAGMA busy_timeout = 5000;
-    `);
-  }
+  const nombrePg = pgDatabaseName(safeName);
+  asegurarBasePg(nombrePg);
+  const conn = new PgConnection(connectionStringPara(nombrePg));
   pool.set(safeName, conn);
   if (typeof initializerFn === 'function') {
     initializerFn(conn);
@@ -184,10 +171,7 @@ export function closeConnection(name) {
 
 export function closeAllConnections() {
   for (const [name, conn] of pool.entries()) {
-    try {
-      if (ENV.DB_DRIVER !== 'pg') conn.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-      conn.close();
-    } catch { /* ignore */ }
+    try { conn.close(); } catch { /* ignore */ }
     pool.delete(name);
   }
   if (maintenanceConn) {

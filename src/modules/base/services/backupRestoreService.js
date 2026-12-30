@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { verificarSqliteEnDisco } from '../../../db/restoreCheck.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { ENV } from '../../../config/env.js';
-import { DB_DIR, getDbPath, getCurrentDbName, getConnection, closeConnection, isValidDbName, pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg } from '../../../db.js';
+import { DB_DIR, getCurrentDbName, getConnection, closeConnection, isValidDbName, pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg } from '../../../db.js';
 import { PgConnection } from '../../../db/pgFacade.js';
 import { importarDumpPg } from '../../../db/pgDump.js';
 import { migrarSqliteAPg } from '../../../db/pgMigrateData.js';
@@ -35,9 +34,8 @@ function invariantesContablesDefault() {
 
 /**
  * §15 Operación: ensayo de restore verificable y umbrales de monitoreo.
- * El ensayo nunca toca la base en producción: extrae el `.sqlite` a un
- * directorio temporal aislado, corre `integrity_check` y conteos clave,
- * y borra el temporal en `finally`.
+ * El ensayo nunca toca la base en producción: restaura el respaldo en
+ * una base PG efímera, corre conteos clave y la borra en `finally`.
  */
 
 const TABLAS_CLAVE = ['usuarios', 'contactos', 'ventas', 'productos'];
@@ -239,33 +237,7 @@ export class BackupRestoreService {
   verificarDesdeBuffer(bufferEntrada) {
     const inicio = Date.now();
     const { entradas, cifrado, buffer } = this._descomprimirBuffer(bufferEntrada);
-    if (ENV.DB_DRIVER === 'pg') return this._verificarDumpPg(entradas, { cifrado, buffer, inicio });
-    const obtenerEntrada = (nombre) => this._entradaDe(entradas, nombre);
-    const nombresEntradas = this._nombresDe(entradas);
-    const nombreSqlite = nombresEntradas.find((n) => n.endsWith('.sqlite'));
-    if (!nombreSqlite) throw new Error('El respaldo no contiene una base .sqlite.');
-    const tmpDir = fs.mkdtempSync(path.join(this.tmpDirFn(), 'vgn-restore-'));
-    try {
-      const rutaTmp = path.join(tmpDir, 'verificacion.sqlite');
-      fs.writeFileSync(rutaTmp, obtenerEntrada(nombreSqlite));
-      let verificacion;
-      try {
-        verificacion = verificarSqliteEnDisco(rutaTmp, TABLAS_CLAVE);
-      } catch (err) {
-        if (err?.esErrorIntegridad) throw new Error('La base extraída del respaldo no pasó la verificación de integridad.');
-        throw new Error('La base extraída del respaldo no se puede abrir: está corrupta.');
-      }
-      return {
-        ok: verificacion.integrity === 'ok',
-        integrity: verificacion.integrity,
-        tablas: verificacion.tablas,
-        bytes: buffer.length,
-        cifrado,
-        duracion_ms: Date.now() - inicio,
-      };
-    } finally {
-      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
-    }
+    return this._verificarDumpPg(entradas, { cifrado, buffer, inicio });
   }
 
   _rutaLocalDeRegistro(registro) {
@@ -311,19 +283,12 @@ export class BackupRestoreService {
 
   _borrarBaseDestino(destino) {
     try { closeConnection(destino); } catch { /* ya cerrada */ }
-    if (ENV.DB_DRIVER === 'pg') {
-      try { borrarBasePg(destino); } catch { /* best effort */ }
-    } else {
-      const ruta = getDbPath(destino);
-      for (const sufijo of ['', '-wal', '-shm']) {
-        try { fs.rmSync(`${ruta}${sufijo}`, { force: true }); } catch { /* best effort */ }
-      }
-    }
+    try { borrarBasePg(destino); } catch { /* best effort */ }
     try { fs.rmSync(path.join(UPLOADS_DIR, destino), { recursive: true, force: true }); } catch { /* best effort */ }
   }
 
   _nombreDestinoLibre(nombreDeseado) {
-    const existe = (n) => (ENV.DB_DRIVER === 'pg' ? existeBasePg(n) : fs.existsSync(getDbPath(n)));
+    const existe = (n) => existeBasePg(n);
     const deseado = String(nombreDeseado || '').trim();
     if (deseado) {
       if (!isValidDbName(deseado)) throw new Error('Nombre de base destino inválido (1-40 caracteres: letras, números, "-" o "_").');
@@ -341,7 +306,7 @@ export class BackupRestoreService {
   }
 
   /**
-   * Recuperación: crea una base NUEVA con el .sqlite (y uploads) del respaldo.
+   * Recuperación: crea una base NUEVA con el dump (o el .sqlite legado convertido) y uploads del respaldo.
    * Nunca sobrescribe la base actual; el destino se elige en Bases de datos.
    * Verifica integridad antes de escribir y otra vez tras inicializar schema.
    */
@@ -408,36 +373,7 @@ export class BackupRestoreService {
   restaurarDesdeBuffer(bufferEntrada, { nombreDestino = '', origenArchivo = '' } = {}) {
     const verificacion = this.verificarDesdeBuffer(bufferEntrada);
     if (!verificacion.ok) throw new Error('El respaldo no pasó la verificación de integridad; no se restauró nada.');
-    if (ENV.DB_DRIVER === 'pg') return this._restaurarDumpPg(bufferEntrada, verificacion, { nombreDestino, origenArchivo });
-    const { entradas } = this._descomprimirBuffer(bufferEntrada);
-    const nombres = this._nombresDe(entradas);
-    const nombreSqlite = nombres.find((n) => n.endsWith('.sqlite'));
-    const destino = this._nombreDestinoLibre(nombreDestino);
-    const rutaDestino = getDbPath(destino);
-    let uploads = 0;
-    try {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-      fs.writeFileSync(rutaDestino, this._entradaDe(entradas, nombreSqlite));
-      uploads = this._restaurarUploads(entradas, nombres, destino);
-      // Inicializa/migra el schema a la versión actual y vuelve a verificar.
-      getConnection(destino);
-      closeConnection(destino);
-      const trasInicializar = verificarSqliteEnDisco(rutaDestino, TABLAS_CLAVE);
-      if (trasInicializar.integrity !== 'ok') throw new Error('La base restaurada no pasó la verificación de integridad tras inicializar.');
-      return {
-        ok: true,
-        base_destino: destino,
-        base_origen: nombreSqlite,
-        archivo_origen: origenArchivo || '',
-        tablas: trasInicializar.tablas,
-        uploads_restaurados: uploads,
-        bytes: verificacion.bytes,
-        cifrado: verificacion.cifrado,
-      };
-    } catch (err) {
-      this._borrarBaseDestino(destino);
-      throw err;
-    }
+    return this._restaurarDumpPg(bufferEntrada, verificacion, { nombreDestino, origenArchivo });
   }
 
   /** Restauración desde un registro del historial (local, S3 o Drive). */
@@ -549,14 +485,8 @@ export class BackupRestoreService {
     let dbMb = 0;
     let walMb = 0;
     try {
-      if (ENV.DB_DRIVER === 'pg') {
-        const fila = getConnection(getCurrentDbName()).prepare('SELECT pg_database_size(current_database()) AS n').get();
-        dbMb = Number(fila?.n || 0) / (1024 * 1024);
-      } else {
-        const rutaDb = getDbPath(getCurrentDbName());
-        if (fs.existsSync(rutaDb)) dbMb = fs.statSync(rutaDb).size / (1024 * 1024);
-        if (fs.existsSync(`${rutaDb}-wal`)) walMb = fs.statSync(`${rutaDb}-wal`).size / (1024 * 1024);
-      }
+      const fila = getConnection(getCurrentDbName()).prepare('SELECT pg_database_size(current_database()) AS n').get();
+      dbMb = Number(fila?.n || 0) / (1024 * 1024);
     } catch { /* sin tamaño legible: 0 */ }
 
     const cfg = (() => { try { return this.empresaConfigFn?.() || {}; } catch { return {}; } })();

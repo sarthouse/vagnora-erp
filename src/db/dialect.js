@@ -1,82 +1,70 @@
-import { ENV } from '../config/env.js';
-
 /**
- * Dialecto SQL central (§6, spike Fase 0): único lugar donde se traducen
- * las diferencias SQLite <-> Postgres que emite la capa repositorio
- * (placeholders y extracción de claves JSON). Hoy el driver activo es
- * SQLite (identidad); cuando entre `pg`, la conversión `?` -> `$n` y el
- * operador `->>` quedan resueltos acá sin tocar servicios ni módulos.
+ * Dialecto SQL central (PostgreSQL): único lugar donde se resuelven las
+ * particularidades PG que emite la capa repositorio (placeholders `$n`,
+ * extracción de claves JSON con cast, `GREATEST`, `CURRENT_TIMESTAMP` e
+ * introspección vía `information_schema`). SQLite fue removido del
+ * runtime; el parámetro `driver` se conserva por compatibilidad de
+ * firmas pero se ignora (todo es PG).
  */
 export function driverActual() {
-  return ENV.DB_DRIVER === 'sqlite' ? 'sqlite' : 'pg';
+  return 'pg';
 }
 
-/** `?` (SQLite) -> `$1, $2…` (Postgres) en orden de aparición. */
-export function convertirPlaceholders(sql, driver = driverActual()) {
+/** `?` -> `$1, $2…` en orden de aparición. */
+export function convertirPlaceholders(sql) {
   const texto = String(sql || '');
-  if (driver !== 'pg') return texto;
   let n = 0;
   return texto.replace(/\?/g, () => `$${++n}`);
 }
 
 /** Lista de placeholders para `cantidad` valores de una sentencia. */
-export function placeholders(cantidad, driver = driverActual()) {
+export function placeholders(cantidad) {
   const n = Math.max(0, Number(cantidad) || 0);
-  return Array.from({ length: n }, (_, i) => (driver === 'pg' ? `$${i + 1}` : '?')).join(', ');
+  return Array.from({ length: n }, (_, i) => `$${i + 1}`).join(', ');
 }
 
-/** Expresión de extracción de clave JSON: `json_extract(col, ?)` vs `col ->> ?`. */
-export function expresionJsonSql(columna, driver = driverActual()) {
-  // En PG el operador ->> exige json/jsonb a la izquierda: las columnas JSON
+/** Expresión de extracción de clave JSON: `(col)::jsonb ->> ?`. */
+export function expresionJsonSql(columna) {
+  // El operador ->> exige json/jsonb a la izquierda: las columnas JSON
   // viajan como TEXT en fase 1, así que van con cast (NULL se conserva NULL;
-  // un texto que no es JSON válido lanza error en PG, donde SQLite devuelve NULL).
-  return driver === 'pg' ? `(${columna})::jsonb ->> ?` : `json_extract(${columna}, ?)`;
+  // un texto que no es JSON válido lanza error en PG).
+  return `(${columna})::jsonb ->> ?`;
 }
 
-/** Parámetro de clave JSON según dialecto: `$.clave` (SQLite) vs `clave` (Postgres). */
-export function valorClaveJson(clave, driver = driverActual()) {
-  const k = String(clave || '').trim();
-  return driver === 'pg' ? k : `$.${k}`;
+/** Parámetro de clave JSON: la clave pelada (sin `$.`). */
+export function valorClaveJson(clave) {
+  return String(clave || '').trim();
 }
 
-/** Máximo escalar de dos valores: `MAX(col, ?)` (SQLite) vs `GREATEST(col, ?)` (Postgres). */
-export function maximoSql(columna, driver = driverActual()) {
-  return driver === 'pg' ? `GREATEST(${columna}, ?)` : `MAX(${columna}, ?)`;
+/** Máximo escalar de dos valores: `GREATEST(col, ?)`. */
+export function maximoSql(columna) {
+  return `GREATEST(${columna}, ?)`;
 }
 
-/** Expresión SQL de “ahora” para defaults/escrituras: `datetime('now')` vs `CURRENT_TIMESTAMP`. */
-export function ahoraSql(driver = driverActual()) {
-  return driver === 'pg' ? 'CURRENT_TIMESTAMP' : "datetime('now')";
+/** Expresión SQL de “ahora” para defaults/escrituras. */
+export function ahoraSql() {
+  return 'CURRENT_TIMESTAMP';
 }
 
 const IDENT_OK = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** Set de columnas de una tabla (PRAGMA en SQLite, information_schema en Postgres). */
-export function columnasDeTabla(db, tabla, driver = driverActual()) {
+/** Set de columnas de una tabla (information_schema). */
+export function columnasDeTabla(db, tabla) {
   const nombre = String(tabla || '').trim();
   if (!IDENT_OK.test(nombre)) return new Set();
-  if (driver === 'pg') {
-    const sql = convertirPlaceholders('SELECT column_name AS name FROM information_schema.columns WHERE table_name = ?', 'pg');
-    return new Set(db.prepare(sql).all(nombre).map((r) => r.name));
-  }
-  return new Set(db.prepare(`PRAGMA table_info(${nombre})`).all().map((c) => c.name));
+  const sql = convertirPlaceholders('SELECT column_name AS name FROM information_schema.columns WHERE table_name = ?', 'pg');
+  return new Set(db.prepare(sql).all(nombre).map((r) => r.name));
 }
 
-/** Existencia de tabla por dialecto. */
-export function existeTabla(db, tabla, driver = driverActual()) {
+/** Existencia de tabla. */
+export function existeTabla(db, tabla) {
   const nombre = String(tabla || '').trim();
   if (!IDENT_OK.test(nombre)) return false;
-  if (driver === 'pg') {
-    const sql = convertirPlaceholders('SELECT 1 AS ok FROM information_schema.tables WHERE table_name = ? LIMIT 1', 'pg');
-    return Boolean(db.prepare(sql).get(nombre));
-  }
-  return Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(nombre));
+  const sql = convertirPlaceholders('SELECT 1 AS ok FROM information_schema.tables WHERE table_name = ? LIMIT 1', 'pg');
+  return Boolean(db.prepare(sql).get(nombre));
 }
 
-/** Nombres de todas las tablas de usuario, por dialecto. */
-export function listarTablas(db, driver = driverActual()) {
-  if (driver === 'pg') {
-    return db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'").all().map((r) => r.name);
-  }
-  return db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
+/** Nombres de todas las tablas de usuario. */
+export function listarTablas(db) {
+  return db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'").all().map((r) => r.name);
 }

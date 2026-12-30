@@ -246,7 +246,7 @@ export function assertFinePermission(user, perm, message = null) {
 }
 
 /** En BD se guarda solo el hash SHA-256 del token de sesion (mismo patron
- * que password_resets): robar el .sqlite ya no entrega sesiones vivas. La
+ * que password_resets): robar la base ya no entrega sesiones vivas. La
  * cookie calc_sid sigue llevando el token crudo firmado HMAC. Las sesiones
  * previas a este cambio quedan invalidadas (hash puro, sin fallback). */
 export function hashSessionToken(token) {

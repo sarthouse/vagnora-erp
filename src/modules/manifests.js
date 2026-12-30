@@ -30,7 +30,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     id: 'base-auth',
     name: 'Autenticación, RBAC y Bases',
     category: 'Base',
-    description: 'Usuarios, grupos de permisos, sesiones HMAC, multiempresa y gestión/sandbox de bases SQLite.',
+    description: 'Usuarios, grupos de permisos, sesiones HMAC, multiempresa y gestión/sandbox de bases de datos.',
     kind: MODULE_KINDS.BASE,
     requires: [],
     tables: ['usuarios', 'grupos', 'sesiones', 'password_resets', 'empresas', 'usuario_empresas'],

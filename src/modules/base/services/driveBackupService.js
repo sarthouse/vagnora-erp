@@ -260,19 +260,14 @@ export class DriveBackupService {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const archivoNombre = `${dbName}-backup-${stamp}.zip`;
     try {
+      // Dump SQL consistente adentro del mismo ZIP (cifrado/retención sin cambios).
+      const tmpDump = path.join(os.tmpdir(), `vgn-backup-${dbName}-${Date.now()}.sql`);
       let entries;
-      if (ENV.DB_DRIVER === 'pg') {
-        // PG: dump SQL consistente adentro del mismo ZIP (cifrado/retención sin cambios).
-        const tmpDump = path.join(os.tmpdir(), `vgn-backup-${dbName}-${Date.now()}.sql`);
-        try {
-          exportarDumpPg(dbName, tmpDump);
-          entries = [[`${dbName}.sql`, fs.readFileSync(tmpDump)]];
-        } finally {
-          try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
-        }
-      } else {
-        try { getConnection(dbName).exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* mismo patrón que dbRoutes */ }
-        entries = [[`${dbName}.sqlite`, fs.readFileSync(getDbPath(dbName))]];
+      try {
+        exportarDumpPg(dbName, tmpDump);
+        entries = [[`${dbName}.sql`, fs.readFileSync(tmpDump)]];
+      } finally {
+        try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
       }
       entries.push(...this._archivosDeUploads(dbName));
       const buffer = writeZipBuffer(entries, { comprimir: true });

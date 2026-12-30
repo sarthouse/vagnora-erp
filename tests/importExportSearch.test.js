@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
@@ -95,15 +94,15 @@ test('JSON Exchange: rollback atómico, sanitización HTML y round-trip de Plan 
   });
 });
 
-test('QueryBuilder: whitelisting de columnas contra MODELS y validación estricta de orderBy', () => {
-  const memDb = new DatabaseSync(':memory:');
-  memDb.exec('CREATE TABLE contactos (id INTEGER PRIMARY KEY, nombre TEXT, cuit TEXT);');
+test('QueryBuilder: whitelisting de columnas contra MODELS y validación estricta de orderBy', async () => {
+  await withIsolatedDb(async (_dbName, memDb) => {
   const qb = new QueryBuilder(memDb, 'contactos', null, MODELS.contactos);
   qb.insert({ nombre: 'Test', cuit: '20-12345678-6' });
 
   assert.equal(qb.where('nombre', 'Test').orderBy('id', 'DESC').count(), 1);
   assert.throws(() => new QueryBuilder(memDb, 'contactos', null, MODELS.contactos).where('columna_inexistente', 'x'), /Columna no permitida/);
   assert.throws(() => new QueryBuilder(memDb, 'contactos', null, MODELS.contactos).orderBy('nombre', 'ASC; DROP TABLE contactos'), /Dirección de orden inválida/);
+  });
 });
 
 test('Import/Exchange endurecido: dryRun con rollback, CSV Formula Injection, decimales AR y batching de stock inicial', () => {

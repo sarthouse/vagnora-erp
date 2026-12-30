@@ -53,13 +53,13 @@ export const ENV_TEMPLATE_FIELDS = [
   ['HOST', 'Interfaz de escucha: vacío = todas; 127.0.0.1 detrás de un proxy en la misma máquina', ''],
   ['ALLOWED_HOSTS', 'Hosts públicos permitidos separados por coma (o * solo en desarrollo); los locales, LAN y *.ts.net se aceptan siempre', 'localhost,127.0.0.1'],
   ['DB_MASTER_KEY', 'Clave maestra para administrar las bases de datos (gestión de instancias)', ''],
-  ['DEFAULT_DB', 'Base SQLite por defecto (DB_DIR/<nombre>.sqlite)', 'database'],
-  ['DB_DIR', 'Directorio de bases SQLite y XML de AFIP (relativo a la raíz del repo)', './db'],
+  ['DEFAULT_DB', 'Base por defecto (nombre logico de la instancia)', 'database'],
+  ['DB_DIR', 'Directorio de trabajo (backups, XML de AFIP y rutas legadas) (relativo a la raíz del repo)', './db'],
   ['DB_SLOW_QUERY_MS', 'Umbral en ms para registrar una consulta lenta de la capa repositorio (0 = registrar todas)', '200'],
   ['NODE_ENV', 'production en despliegue real (baja el ruido de log)', 'production'],
   ['COOKIE_SECURE', 'true = cookie Secure siempre; false = Secure solo cuando el request llega por HTTPS (directo o detrás de proxy con TRUST_PROXY), sin Secure en HTTP plano', 'false'],
   ['TRUST_PROXY', 'true solo si hay un reverse proxy de confianza delante (Nginx/Caddy/Cloudflare Tunnel/tailscale serve) que fija X-Forwarded-For y X-Forwarded-Proto; habilita la cookie Secure automática por HTTPS', 'false'],
-  ['DEMO_MODE', 'Modo demo aislado por visitante (clona db/demo.sqlite)', 'false'],
+  ['DEMO_MODE', 'Modo demo aislado por visitante (clona la plantilla demo en PG)', 'false'],
   ['DEMO_TTL_HOURS', 'Vigencia de cada demo aislada, en horas', '2'],
   ['DEMO_MAX_INSTANCES', 'Máximo de demos aisladas simultáneas', '50'],
   ['LOG_LEVEL', 'Nivel de log: info, warn, error o debug', 'info'],
@@ -117,8 +117,12 @@ export const ENV = {
   DEFAULT_DB: (process.env.DEFAULT_DB || 'database').replace(/[^a-zA-Z0-9_-]/g, '') || 'database',
   DB_DIR: process.env.DB_DIR ? path.resolve(ROOT_DIR, process.env.DB_DIR) : '',
   DB_SLOW_QUERY_MS: (() => { const n = Number(process.env.DB_SLOW_QUERY_MS); return Number.isFinite(n) && n >= 0 ? n : 200; })(),
-  // Default PG (migración completada como default): sqlite solo con DB_DRIVER=sqlite explícito (legado, en retiro).
-  DB_DRIVER: String(process.env.DB_DRIVER || '').trim().toLowerCase() === 'sqlite' ? 'sqlite' : 'pg',
+  // PostgreSQL es el único motor (default histórico invertido): DB_DRIVER=sqlite ya no existe.
+  DB_DRIVER: (() => {
+    const v = String(process.env.DB_DRIVER || '').trim().toLowerCase();
+    if (v === 'sqlite') throw new Error('SQLite fue removido del runtime: configurá DB_DRIVER=pg con DATABASE_URL (PostgreSQL).');
+    return 'pg';
+  })(),
   // Fase 1 PG (§6): credenciales solo por entorno. DATABASE_URL es la base
   // servidor (host/puerto/usuario/clave); cada base de la app se llama
   // PG_DB_PREFIX + nombre (una base por cliente, como el archivo .sqlite).

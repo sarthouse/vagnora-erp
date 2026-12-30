@@ -233,7 +233,7 @@ export class AsientoService {
         .where('fecha_desde', '<=', fecha)
         .where('fecha_hasta', '>=', fecha)
         .get();
-    } catch { /* En tests unitarios en memoria sin SQLite activo */ }
+    } catch { /* En tests unitarios en memoria sin DB activa */ }
     if (closed) {
       throw new Error(`El período ${closed.fecha_desde} a ${closed.fecha_hasta} está cerrado (${closed.descripcion || 'Cierre de ejercicio'}).`);
     }
@@ -244,7 +244,7 @@ export class AsientoService {
         .where('periodo', periodoMes)
         .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)
         .get();
-    } catch { /* En tests unitarios en memoria sin SQLite activo */ }
+    } catch { /* En tests unitarios en memoria sin DB activa */ }
     if (cerradoMes) {
       throw new Error(`El período ${periodoMes} está cerrado (cierre mensual). Reabrilo para registrar movimientos en ese mes.`);
     }

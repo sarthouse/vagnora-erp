@@ -1,7 +1,7 @@
 /**
  * Bus de eventos síncrono transaccional en memoria.
  * Ejecuta listeners de forma síncrona dentro del mismo call stack de repo.transaction(...)
- * para preservar la atomicidad de SQLite / SAVEPOINTs (fail-fast en excepciones).
+ * para preservar la atomicidad de la transaccion (SAVEPOINTs) (fail-fast en excepciones).
  */
 export function createEventBus({ maxDepth = 10 } = {}) {
   const listeners = new Map();

@@ -54,7 +54,7 @@ const CAMPOS_TECNICOS_CAMBIOS = new Set([
 ]);
 
 /**
- * BaseRepository: Clase base OOP para operaciones CRUD estandarizadas sobre SQLite.
+ * BaseRepository: Clase base OOP para operaciones CRUD estandarizadas sobre PostgreSQL (via la fachada sincrona).
  * Acepta un descriptor `model` (SSOT) o configuración explícita `{ table, columns, audit }`.
  */
 export class BaseRepository {
@@ -282,7 +282,7 @@ export class BaseRepository {
       accion = 'DO NOTHING';
     } else {
       const sets = colsUpdate.map((c) => `${c} = EXCLUDED.${c}`);
-      if (tieneVersion) sets.push('version = version + 1');
+      if (tieneVersion) sets.push('version = __upsert_target.version + 1');
       if (this.audit && this.columns?.includes('updated_at') && !colsUpdate.includes('updated_at')) {
         sets.push('updated_at = ?');
         params.push(new Date().toISOString().slice(0, 19).replace('T', ' '));
@@ -290,7 +290,7 @@ export class BaseRepository {
       accion = `DO UPDATE SET ${sets.join(', ')}`;
     }
     const placeholders = cols.map(() => '?').join(', ');
-    const sql = `INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT (${target.join(', ')}) ${accion}${pkRetorno ? ` RETURNING ${pkRetorno}` : ''}`;
+    const sql = `INSERT INTO ${this.table} AS __upsert_target (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT (${target.join(', ')}) ${accion}${pkRetorno ? ` RETURNING ${pkRetorno}` : ''}`;
     const fila = this._prepare(sql).get(...params);
     if (pkRetorno && fila?.[pkRetorno] !== undefined && fila?.[pkRetorno] !== null) {
       return this.findBy({ [pkRetorno]: fila[pkRetorno] }) || this.findById(fila[pkRetorno]);
@@ -456,7 +456,7 @@ export class BaseRepository {
     const cols = Object.keys(payload);
     if (cols.length === 0) throw new Error(`No hay campos válidos para insertar en ${this.table}`);
     const placeholders = cols.map(() => '?').join(', ');
-    // RETURNING (válido en SQLite y Postgres) en vez de lastInsertRowid:
+    // RETURNING en vez de lastInsertRowid:
     // un dialecto menos en la capa central, camino al driver pg (§6).
     // La PK puede no llamarse `id` (ej. sesiones.token): manda la declarada en el modelo.
     const pkRetorno = this._pkRetorno();

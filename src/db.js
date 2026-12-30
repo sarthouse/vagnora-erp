@@ -1,7 +1,6 @@
 import { db, DB_PATH, DB_DIR, registerDbInitializer, getConnection, getCurrentDbName, hasActiveDatabase, resolveRequestDatabase, runWithDatabase, closeConnection, closeAllConnections, isValidDbName, getDbPath, pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg, crearBasePgDesdeTemplate } from './db/connection.js';
 import { applySchema } from './db/schema.js';
 import { sincronizarSecuenciasPg } from './db/pgFacade.js';
-import { ENV } from './config/env.js';
 import { runSeeds } from './db/seed.js';
 import { consolidarSecuenciasCanonicas, verificarGateRespaldo } from './db/migrations.js';
 
@@ -19,12 +18,10 @@ function initializeConnection(conn) {
     console.warn(`[migraciones] consolidación de secuencias omitida: ${err.message}`);
   }
   // PG: los inserts con id explícito (seed) no avanzan la secuencia IDENTITY.
-  if (ENV.DB_DRIVER === 'pg') {
-    try {
-      sincronizarSecuenciasPg(conn);
-    } catch (err) {
-      console.warn(`[pg] resync de secuencias omitido: ${err.message}`);
-    }
+  try {
+    sincronizarSecuenciasPg(conn);
+  } catch (err) {
+    console.warn(`[pg] resync de secuencias omitido: ${err.message}`);
   }
 }
 

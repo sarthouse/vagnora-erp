@@ -3,16 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ENV } from '../../../config/env.js';
-import { DB_DIR, getConnection, getCurrentDbName, closeConnection, isValidDbName, getDbPath, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg } from '../../../db.js';
+import { DB_DIR, getConnection, getCurrentDbName, closeConnection, isValidDbName, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg } from '../../../db.js';
 import { exportarDumpPg, importarDumpPg } from '../../../db/pgDump.js';
 import { UPLOADS_DIR } from './metaService.js';
 
-const esPg = () => ENV.DB_DRIVER === 'pg';
-
-/** Existencia driver-aware (archivo .sqlite o base PG, según DB_DRIVER). */
+/** Existencia de la base PG de la app. */
 export function databaseExists(name) {
   if (!isValidDbName(name)) return false;
-  return esPg() ? existeBasePg(name) : fs.existsSync(getDbPath(name));
+  return existeBasePg(name);
 }
 
 export function verifyMasterKey(inputKey) {
@@ -26,39 +24,14 @@ export function verifyMasterKey(inputKey) {
 }
 
 export function listDatabases() {
-  if (esPg()) {
-    const current = getCurrentDbName();
-    return listarBasesPg().map((b) => ({
-      name: b.name,
-      sizeBytes: b.sizeBytes,
-      updatedAt: null,
-      isActive: b.name === current,
-      isDefault: b.name === ENV.DEFAULT_DB,
-    }));
-  }
-  fs.mkdirSync(DB_DIR, { recursive: true });
   const current = getCurrentDbName();
-  const files = fs.readdirSync(DB_DIR)
-    .filter(f => f.endsWith('.sqlite'))
-    .sort((a, b) => a.localeCompare(b));
-
-  return files.map(file => {
-    const name = file.slice(0, -'.sqlite'.length);
-    let stat;
-    try {
-      stat = fs.statSync(path.join(DB_DIR, file));
-    } catch (err) {
-      if (err?.code === 'ENOENT') return null;
-      throw err;
-    }
-    return {
-      name,
-      sizeBytes: stat.size,
-      updatedAt: stat.mtime.toISOString(),
-      isActive: name === current,
-      isDefault: name === ENV.DEFAULT_DB,
-    };
-  }).filter(Boolean);
+  return listarBasesPg().map((b) => ({
+    name: b.name,
+    sizeBytes: b.sizeBytes,
+    updatedAt: null,
+    isActive: b.name === current,
+    isDefault: b.name === ENV.DEFAULT_DB,
+  }));
 }
 
 export function createDatabase(name) {
@@ -69,7 +42,7 @@ export function createDatabase(name) {
   if (databaseExists(clean)) {
     throw new Error(`La base de datos "${clean}" ya existe.`);
   }
-  if (esPg()) crearBasePg(clean);
+  crearBasePg(clean);
   getConnection(clean);
   return { name: clean };
 }
@@ -80,31 +53,21 @@ export function duplicateDatabase(sourceName, targetName) {
   if (!isValidDbName(src) || !isValidDbName(dst)) {
     throw new Error('Nombre de base de datos inválido.');
   }
-  const srcPath = getDbPath(src);
-  const dstPath = getDbPath(dst);
   if (!databaseExists(src)) throw new Error(`La base origen "${src}" no existe.`);
   if (databaseExists(dst)) throw new Error(`La base destino "${dst}" ya existe.`);
 
-  if (esPg()) {
-    // PG: dump del origen -> alta del destino -> restore (las secuencias
-    // identity viajan en el dump). Los adjuntos siguen en disco, igual que antes.
-    const tmpDump = path.join(os.tmpdir(), `vgn-dup-${dst}-${Date.now()}.sql`);
-    try {
-      exportarDumpPg(src, tmpDump);
-      crearBasePg(dst);
-      importarDumpPg(dst, tmpDump);
-    } catch (err) {
-      try { borrarBasePg(dst); } catch { /* best effort */ }
-      throw err;
-    } finally {
-      try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
-    }
-  } else {
-    const conn = getConnection(src);
-    try {
-      conn.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-    } catch { /* ignore */ }
-    fs.copyFileSync(srcPath, dstPath);
+  // Dump del origen -> alta del destino -> restore (las secuencias
+  // identity viajan en el dump). Los adjuntos siguen en disco.
+  const tmpDump = path.join(os.tmpdir(), `vgn-dup-${dst}-${Date.now()}.sql`);
+  try {
+    exportarDumpPg(src, tmpDump);
+    crearBasePg(dst);
+    importarDumpPg(dst, tmpDump);
+  } catch (err) {
+    try { borrarBasePg(dst); } catch { /* best effort */ }
+    throw err;
+  } finally {
+    try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
   }
 
   const srcUploads = path.join(UPLOADS_DIR, src);
@@ -130,15 +93,7 @@ export function deleteDatabase(name) {
   }
 
   closeConnection(clean);
-  if (esPg()) {
-    borrarBasePg(clean);
-  } else {
-    const targetPath = getDbPath(clean);
-    for (const suffix of ['', '-wal', '-shm']) {
-      const p = `${targetPath}${suffix}`;
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    }
-  }
+  borrarBasePg(clean);
   const dbUploads = path.join(UPLOADS_DIR, clean);
   if (fs.existsSync(dbUploads)) {
     fs.rmSync(dbUploads, { recursive: true, force: true });
@@ -166,23 +121,7 @@ export class DbManagerService {
   }
 
   listDatabases() {
-    if (esPg()) return listDatabases();
-    this.fs.mkdirSync(this.dbDir, { recursive: true });
-    const current = this.getCurrentDbName();
-    return this.fs.readdirSync(this.dbDir)
-      .filter(f => f.endsWith('.sqlite'))
-      .sort((a, b) => a.localeCompare(b))
-      .map(file => {
-        const name = file.slice(0, -'.sqlite'.length);
-        const stat = this.fs.statSync(path.join(this.dbDir, file));
-        return {
-          name,
-          sizeBytes: stat.size,
-          updatedAt: stat.mtime.toISOString(),
-          isActive: name === current,
-          isDefault: name === this.defaultDb,
-        };
-      });
+    return listDatabases();
   }
 }
 

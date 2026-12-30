@@ -6,7 +6,7 @@
 
 ## 1. Arquitectura en Capas (Backend)
 
-El servidor HTTP nativo (`server.js`) recibe cada request, aplica cabeceras de seguridad, valida el host (`isAllowedHost`), resuelve la base activa desde la cookie firmada `calc_db` (archivo `.sqlite` o base Postgres `PG_DB_PREFIX + nombre`, según `DB_DRIVER`) y ejecuta el pipeline completo dentro de un contexto `AsyncLocalStorage` (`runWithDatabase`).
+El servidor HTTP nativo (`server.js`) recibe cada request, aplica cabeceras de seguridad, valida el host (`isAllowedHost`), resuelve la base activa desde la cookie firmada `calc_db` (base Postgres `PG_DB_PREFIX + nombre`) y ejecuta el pipeline completo dentro de un contexto `AsyncLocalStorage` (`runWithDatabase`).
 
 ```mermaid
 flowchart TD
@@ -19,7 +19,7 @@ flowchart TD
     SVC --> BUS["core/eventBus.js (domainBus)<br/>Listeners sincronos por prioridad"]
     SVC --> REPO["core/BaseRepository.js + QueryBuilder.js<br/>Validacion SSOT + SAVEPOINT re-entrante"]
     BUS --> REPO
-    REPO --> DB[("node:sqlite (WAL)<br/>./db/<nombre>.sqlite")]
+    REPO --> DB[("PostgreSQL<br/>vagnora_<nombre> (fachada sobre worker)")]
 ```
 
 ### Responsabilidad por directorio (`src/`)
@@ -46,7 +46,7 @@ sequenceDiagram
     participant S as Servicio POO (ej. VentaService)
     participant B as domainBus
     participant L as Listener (domainEvents.js)
-    participant DB as BaseRepository / SQLite (WAL)
+    participant DB as BaseRepository / PostgreSQL
 
     R->>S: createVenta(payload, user)
     S->>DB: repo.transaction() -> BEGIN IMMEDIATE

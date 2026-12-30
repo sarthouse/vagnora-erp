@@ -9,7 +9,7 @@ import {
   extraerIdsMpPreferenciaDesdeMeta,
 } from '../modules/woocommerce/services/mpMeta.js';
 import { BaseRepository } from '../core/BaseRepository.js';
-import { ahoraSql, columnasDeTabla, driverActual, existeTabla, listarTablas } from './dialect.js';
+import { ahoraSql, columnasDeTabla, existeTabla, listarTablas } from './dialect.js';
 
 const AHORA_SQL = ahoraSql();
 
@@ -215,15 +215,12 @@ function normalizeLegacyGroupPermissions(db) {
 }
 
 function reconcileStockQuantsSchemaAndReserves(db) {
-  const esPg = driverActual() === 'pg';
-  const idxRow = esPg
-    ? db.prepare("SELECT indexdef AS sql FROM pg_indexes WHERE indexname = 'idx_quants_prod_ubic_lote_uniq'").get()
-    : db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_quants_prod_ubic_lote_uniq'").get();
+  const idxRow = db.prepare("SELECT indexdef AS sql FROM pg_indexes WHERE indexname = 'idx_quants_prod_ubic_lote_uniq'").get();
   if (idxRow?.sql && !idxRow.sql.includes('empresa_id')) {
     db.exec('DROP INDEX IF EXISTS idx_quants_prod_ubic_lote_uniq');
   }
   // PG exige paréntesis extra en columnas-expresión de índice.
-  const exprLote = esPg ? '(COALESCE(lote_id, 0))' : 'COALESCE(lote_id, 0)';
+  const exprLote = '(COALESCE(lote_id, 0))';
   db.exec(`
     DELETE FROM stock_quants
     WHERE id NOT IN (
@@ -278,7 +275,7 @@ function migrateMultiEmpresaLegacy(db) {
 
 /**
  * Renombre pedidos→requerimientos (tablas y columnas) SIN copiar datos:
- * ALTER TABLE/COLUMN RENAME conserva filas, ids e índices, y SQLite
+ * ALTER TABLE/COLUMN RENAME conserva filas, ids e índices, y Postgres
  * actualiza las referencias FK de las tablas vecinas. Corre ANTES de crear
  * el schema nuevo; si no, el builder crearía tablas vacías con el nombre
  * nuevo y los datos viejos quedarían huérfanos. Idempotente.
@@ -314,51 +311,17 @@ function migrateCompositeUniqueTables(db) {
     { model: MODELS.ubicaciones, expected: 'UNIQUE(empresa_id, codigo)' },
   ];
   const pending = targets.filter(({ model, expected }) => {
-    if (driverActual() === 'pg') {
-      const row = db.prepare(
-        "SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = ? AND c.contype = 'u'",
-      ).all(model.table);
-      const normalizar = (s) => String(s || '').replace(/\s+/g, '');
-      return !row.some((r) => normalizar(r.def).includes(normalizar(expected)));
-    }
-    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?").get(model.table);
-    return Boolean(row?.sql && !row.sql.includes(expected));
+    const row = db.prepare(
+      "SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = ? AND c.contype = 'u'",
+    ).all(model.table);
+    const normalizar = (s) => String(s || '').replace(/\s+/g, '');
+    return !row.some((r) => normalizar(r.def).includes(normalizar(expected)));
   });
   if (!pending.length) return;
-  if (driverActual() === 'pg') {
-    // Sin rebuilds PRAGMA en PG: la constraint UNIQUE faltante se agrega directo.
-    for (const { model, expected } of pending) {
-      const cols = /UNIQUE\(([^)]+)\)/.exec(expected)?.[1];
-      if (cols) db.exec(`ALTER TABLE ${model.table} ADD CONSTRAINT uq_${model.table}_mig UNIQUE (${cols})`);
-    }
-    return;
-  }
-
-  db.exec('PRAGMA foreign_keys = OFF');
-  db.exec('PRAGMA legacy_alter_table = ON');
-  db.exec('BEGIN');
-  try {
-    for (const { model } of pending) {
-      const oldCols = columnasDeTabla(db, model.table);
-      const backup = `_mig_old_${model.table}`;
-      db.exec(`DROP TABLE IF EXISTS ${backup}`);
-      db.exec(`ALTER TABLE ${model.table} RENAME TO ${backup}`);
-      db.exec(buildCreateTableSql(model));
-      const copyCols = [...columnasDeTabla(db, model.table)].filter(c => oldCols.has(c));
-      if (copyCols.length) {
-        db.exec(`INSERT INTO ${model.table} (${copyCols.join(', ')}) SELECT ${copyCols.join(', ')} FROM ${backup}`);
-      }
-      db.exec(`DROP TABLE ${backup}`);
-      const idxSql = buildIndexesSql(model);
-      if (idxSql) db.exec(idxSql);
-    }
-    db.exec('COMMIT');
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-    throw err;
-  } finally {
-    try { db.exec('PRAGMA legacy_alter_table = OFF'); } catch { /* ignore */ }
-    try { db.exec('PRAGMA foreign_keys = ON'); } catch { /* ignore */ }
+  // La constraint UNIQUE faltante se agrega directo (sin rebuilds).
+  for (const { model, expected } of pending) {
+    const cols = /UNIQUE\(([^)]+)\)/.exec(expected)?.[1];
+    if (cols) db.exec(`ALTER TABLE ${model.table} ADD CONSTRAINT uq_${model.table}_mig UNIQUE (${cols})`);
   }
 }
 
@@ -587,7 +550,7 @@ export function backfillCctDesdeTextos(db) {
   const combos = new Map();
   const filas = [
     ...db.prepare("SELECT empresa_id, convenio_cct, categoria_laboral, sueldo_basico FROM empleados WHERE TRIM(COALESCE(convenio_cct,'')) <> ''").all(),
-    ...(hasTable('empleado_contratos')
+    ...(hasTable('empleado_contratos') && columnasDeTabla(db, 'empleado_contratos').has('convenio_cct')
       ? db.prepare("SELECT empresa_id, convenio_cct, categoria_laboral, sueldo_basico FROM empleado_contratos WHERE TRIM(COALESCE(convenio_cct,'')) <> ''").all()
       : []),
   ];
@@ -670,7 +633,7 @@ export function backfillCctDesdeTextos(db) {
       c.categoriaId = catIdPorClave.get(`${c.empresaId}|${c.conv}|${c.cat}`);
     }
     const updEmp = db.prepare('UPDATE empleados SET convenio_cct_id = ?, categoria_cct_id = ? WHERE empresa_id = ? AND TRIM(COALESCE(convenio_cct,\'\')) = ? AND TRIM(COALESCE(categoria_laboral,\'\')) = ? AND convenio_cct_id IS NULL');
-    const updCon = hasTable('empleado_contratos')
+    const updCon = hasTable('empleado_contratos') && columnasDeTabla(db, 'empleado_contratos').has('convenio_cct')
       ? db.prepare('UPDATE empleado_contratos SET convenio_cct_id = ?, categoria_cct_id = ? WHERE empresa_id = ? AND TRIM(COALESCE(convenio_cct,\'\')) = ? AND TRIM(COALESCE(categoria_laboral,\'\')) = ? AND convenio_cct_id IS NULL')
       : null;
     for (const c of combos.values()) {
@@ -1134,9 +1097,8 @@ export function normalizarCuentasTotalizadoras(db) {
  * En Postgres (§6) el equivalente es constraint/trigger diferido homólogo.
  */
 export function instalarTriggersIntegridad(db) {
-  if (driverActual() === 'pg') {
-    // Homólogo PG (§6): funciones PL/pgSQL + CREATE OR REPLACE TRIGGER, mismos mensajes.
-    db.exec(`
+  // Funciones PL/pgSQL + CREATE OR REPLACE TRIGGER, mismos mensajes que el diseño original.
+  db.exec(`
       CREATE OR REPLACE FUNCTION trg_fn_asiento_confirmar_balanceado() RETURNS trigger AS $fn$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM asiento_lineas WHERE asiento_id = NEW.id)
@@ -1208,56 +1170,6 @@ export function instalarTriggersIntegridad(db) {
         BEFORE UPDATE OF hash_asiento, hash_secuencia, hash_anterior ON asientos FOR EACH ROW
         WHEN (OLD.hash_asiento IS NOT NULL AND OLD.hash_asiento <> '')
         EXECUTE FUNCTION trg_fn_asiento_hash_no_editar();
-    `);
-    return;
-  }
-  // La definición puede evolucionar entre versiones: se recrean la de líneas y la de hash.
-  db.exec('DROP TRIGGER IF EXISTS trg_asiento_linea_no_editar');
-  db.exec('DROP TRIGGER IF EXISTS trg_asiento_hash_no_editar');
-  db.exec(`
-    CREATE TRIGGER IF NOT EXISTS trg_asiento_confirmar_balanceado
-    BEFORE UPDATE OF estado ON asientos
-    WHEN NEW.estado = 'Confirmado' AND OLD.estado != 'Confirmado'
-    BEGIN
-      SELECT RAISE(ABORT, 'Asiento desbalanceado: Debe != Haber (integridad DB)')
-      WHERE NOT EXISTS (SELECT 1 FROM asiento_lineas WHERE asiento_id = NEW.id)
-         OR ABS(COALESCE((SELECT SUM(debe) FROM asiento_lineas WHERE asiento_id = NEW.id), 0)
-              - COALESCE((SELECT SUM(haber) FROM asiento_lineas WHERE asiento_id = NEW.id), 0)) > 0.005;
-    END;
-    CREATE TRIGGER IF NOT EXISTS trg_asiento_linea_no_editar
-    BEFORE UPDATE ON asiento_lineas
-    WHEN (SELECT estado FROM asientos WHERE id = OLD.asiento_id) = 'Confirmado'
-      AND (NEW.debe != OLD.debe OR NEW.haber != OLD.haber OR NEW.asiento_id != OLD.asiento_id)
-    BEGIN
-      SELECT RAISE(ABORT, 'Asiento confirmado inalterable: revertilo para corregirlo');
-    END;
-    CREATE TRIGGER IF NOT EXISTS trg_asiento_linea_no_borrar
-    BEFORE DELETE ON asiento_lineas
-    WHEN (SELECT estado FROM asientos WHERE id = OLD.asiento_id) = 'Confirmado'
-    BEGIN
-      SELECT RAISE(ABORT, 'Asiento confirmado inalterable: revertilo para corregirlo');
-    END;
-    CREATE TRIGGER IF NOT EXISTS trg_asiento_no_borrar_confirmado
-    BEFORE DELETE ON asientos
-    WHEN OLD.estado = 'Confirmado'
-    BEGIN
-      SELECT RAISE(ABORT, 'Asiento confirmado inalterable: no se puede borrar');
-    END;
-    CREATE TRIGGER IF NOT EXISTS trg_asiento_no_regresar_estado
-    BEFORE UPDATE OF estado ON asientos
-    WHEN OLD.estado = 'Confirmado' AND NEW.estado NOT IN ('Confirmado', 'Revertido')
-    BEGIN
-      SELECT RAISE(ABORT, 'Un asiento confirmado no vuelve a Borrador: revertilo');
-    END;
-    CREATE TRIGGER IF NOT EXISTS trg_asiento_hash_no_editar
-    BEFORE UPDATE OF hash_asiento, hash_secuencia, hash_anterior ON asientos
-    WHEN OLD.hash_asiento IS NOT NULL AND OLD.hash_asiento <> ''
-      AND (NEW.hash_asiento IS NOT OLD.hash_asiento
-        OR NEW.hash_secuencia IS NOT OLD.hash_secuencia
-        OR NEW.hash_anterior IS NOT OLD.hash_anterior)
-    BEGIN
-      SELECT RAISE(ABORT, 'La cadena hash de un asiento confirmado es inalterable');
-    END;
   `);
 }
 

@@ -19,7 +19,7 @@ El orden completo es este:
 
 > Los términos técnicos de esta sección son de la instalación, no del uso diario. Saltá directo al comando copiable de abajo; al primer arranque, el propio sistema te guía con su asistente de configuración en pantalla.
 
-- **Node.js 22.5+ o 24 LTS** (usa `node:sqlite` nativo). Sin dependencias npm: no hay `npm install` que correr.
+- **Node.js 22.5+ o 24 LTS** (PostgreSQL 17+ alcanzable con baja latencia). La única dependencia npm es el driver `pg`: hay que correr `npm install`.
 - Clonar el repo y preparar el entorno:
 
 ```bash
@@ -105,7 +105,7 @@ Si venís de otro sistema, no cargues todo a mano: en *Configuración → Import
 - La **densidad es única compacta** (ya no hay toggle): controles y filas pensados para densidad de datos.
 - En tablas, arrastrá el borde de un encabezado para ajustar el ancho: **se guarda solo** (restaurar desde el selector de columnas).
 - Los filtros, la búsqueda y el modo de vista quedan en la **URL**: recargar o compartir el enlace restaura exactamente lo que se veía.
-- **Backups:** la base es un archivo SQLite en `db/` — respaldalo copiándolo con el servidor detenido (o desde *Bases de Datos*, con clave maestra). Multi-empresa dentro de una base ≠ multi-base: lo segundo es para separar instancias completas.
+- **Backups:** la base vive en PostgreSQL — respaldala desde *Bases de Datos*/Backups (el ZIP trae el volcado SQL), con el servidor detenido o no: el volcado es consistente. Multi-empresa dentro de una base ≠ multi-base: lo segundo es para separar instancias completas.
 - **Tras actualizar código:** reiniciá el servidor (el backend cachea módulos) y hacé hard refresh (`Ctrl+Shift+R`).
 - **Salud del proyecto:** `npm run check` corre auditorías de arquitectura/seguridad y la suite completa de tests antes de cerrar un cambio. La versión vigente de esta guía corresponde a **v0.8.5** en adelante, incluidas las mejoras de Proyectos, las herramientas crediticias, el reloj de fichaje, la verificación en dos pasos y el fichaje automático opcional al iniciar sesión.
 

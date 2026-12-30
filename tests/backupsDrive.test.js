@@ -117,9 +117,9 @@ test('Drive Fase 1: OAuth cifrado, refresh, backup ZIP local + subida multipart 
     const rutaLocal = path.join(svc._dirDeBackups(dbName), registro.archivo_nombre);
     assert.ok(fs.existsSync(rutaLocal), 'el ZIP local existe');
     const entradas = listZipEntries(fs.readFileSync(rutaLocal));
-    assert.ok(entradas.includes(`${dbName}.sqlite`), `el ZIP contiene la base: ${entradas.join(', ')}`);
+    assert.ok(entradas.includes(`${dbName}.sql`), `el ZIP contiene la base: ${entradas.join(', ')}`);
     const extraidas = extraerEntradasZip(fs.readFileSync(rutaLocal));
-    assert.ok((extraidas.get(`${dbName}.sqlite`)?.length || 0) > 0, 'la base deflactada se lee con el lector propio (restore)');
+    assert.ok((extraidas.get(`${dbName}.sql`)?.length || 0) > 0, 'la base deflactada se lee con el lector propio (restore)');
     assert.ok(eventosOk.some((p) => p.archivo_nombre === registro.archivo_nombre), 'backup.ok emitido al generar bien');
     domainBus.clear('backup.ok');
     assert.equal(configRepo.query().get().folder_id, 'folder-1', 'carpeta de backups creada y persistida');
