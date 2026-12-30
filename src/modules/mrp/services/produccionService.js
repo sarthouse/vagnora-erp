@@ -291,10 +291,17 @@ export class ProduccionService {
   }
 
   _resolverCentroEtapa(etapa, centros) {
+    // Prioridad: centro explícito de la etapa → centro del taller asignado.
+    // Sin centro explícito ni taller, la etapa queda sin asignar (visible en
+    // capacidad como carga sin imputar) en vez de caer en el primer interno.
+    if (etapa.centro_trabajo_id) {
+      const explicito = centros.find(c => Number(c.id) === Number(etapa.centro_trabajo_id));
+      if (explicito) return explicito;
+    }
     if (etapa.taller_id) {
       return centros.find(c => c.tipo === 'taller' && Number(c.contacto_id || 0) === Number(etapa.taller_id)) || null;
     }
-    return centros.find(c => c.tipo === 'interno') || null;
+    return null;
   }
 
   /**
@@ -313,7 +320,7 @@ export class ProduccionService {
       .filter(c => Number(c.activo ?? 1) === 1)
       .sort((a, b) => Number(a.id) - Number(b.id));
     const etapas = ordenEtapaRepo.query('oe')
-      .select('oe.id, oe.orden_id, oe.nombre, oe.taller_id, oe.estado, oe.cantidad_objetivo, oe.fecha_inicio_est, oe.fecha_fin_est, op.fecha_inicio as orden_fecha_inicio')
+      .select('oe.id, oe.orden_id, oe.nombre, oe.taller_id, oe.centro_trabajo_id, oe.estado, oe.cantidad_objetivo, oe.fecha_inicio_est, oe.fecha_fin_est, op.fecha_inicio as orden_fecha_inicio')
       .innerJoin('ordenes_produccion', 'op', 'op.id', 'oe.orden_id')
       .whereIn('oe.estado', [ESTADOS_ETAPA.PENDIENTE, ESTADOS_ETAPA.EN_PROCESO, ESTADOS_ETAPA.TERMINADA])
       .all()
@@ -753,6 +760,7 @@ export class ProduccionService {
     .select(
       'oe.*',
       "COALESCE(c.nombre, '') as taller_nombre",
+      "COALESCE(ct.nombre, '') as centro_nombre",
       "COALESCE(TRIM(COALESCE(e.apellido, '') || ' ' || COALESCE(e.nombre, '')), '') as empleado_nombre",
       "COALESCE(pc.codigo || ' ' || pc.nombre, '') as plan_cuenta_nombre",
       "COALESCE(cmp.numero, '') as compra_numero",
@@ -760,6 +768,7 @@ export class ProduccionService {
       "COALESCE(pred.estado, '') as depende_de_estado"
     )
     .leftJoin('contactos', 'c', 'c.id', 'oe.taller_id')
+    .leftJoin('centros_trabajo', 'ct', 'ct.id', 'oe.centro_trabajo_id')
     .leftJoin('empleados', 'e', 'e.id', 'oe.empleado_id')
     .leftJoin('plan_cuentas', 'pc', 'pc.id', 'oe.plan_cuenta_id')
     .leftJoin('compras', 'cmp', 'cmp.id', 'oe.compra_id')
@@ -990,6 +999,7 @@ export class ProduccionService {
     for (const l of lineas) ordenLineaRepo.create({ orden_id: ordenId, producto_id: l.producto_id, cantidad: l.cantidad });
 
     const etapaIdMap = new Map();
+    const centrosParaSnapshot = this.listCentrosTrabajo();
     for (const ec of etapasSource) {
       const win = windows.get(ec.id) || { inicio: fechaInicio, fin: addDaysISO(fechaInicio, 1) };
       // Precedencia: taller propio de la etapa de receta → taller explícito de
@@ -1011,6 +1021,13 @@ export class ProduccionService {
       const costoEst = Number((tarifaUnidad * totalCantidadOrden).toFixed(2));
       const horasEstandar = Number((((Number(ec.minutos_por_unidad) || 0) / 60) * totalCantidadOrden).toFixed(2));
       if (tallerDelOrigen) ensureUbicacionTaller(tallerDelOrigen);
+      // Centro snapshot: explícito de la receta → override de la orden
+      // (reparto) → centro del taller resuelto. Interno sin explícito = null.
+      const centroDelOrigen = (ec.centro_trabajo_id ? Number(ec.centro_trabajo_id) : null)
+        || (b.centro_trabajo_id ? Number(b.centro_trabajo_id) : null)
+        || (tallerDelOrigen
+          ? (centrosParaSnapshot.find(c => c.tipo === 'taller' && Number(c.contacto_id || 0) === Number(tallerDelOrigen))?.id || null)
+          : null);
       const newEtapaId = ordenEtapaRepo.create({
         orden_id: ordenId,
         etapa_id: usingRecetaEtapas ? null : ec.id,
@@ -1019,6 +1036,7 @@ export class ProduccionService {
         descripcion: ec.descripcion || '',
         orden_num: ec.orden,
         taller_id: tallerDelOrigen,
+        centro_trabajo_id: centroDelOrigen,
         plan_cuenta_id: ec.plan_cuenta_id || null,
         estado: ESTADOS_ETAPA.PENDIENTE,
         fecha_inicio_est: win.inicio,
@@ -1046,7 +1064,48 @@ export class ProduccionService {
       const insumosComprados = requerimientoId
         ? new Set(requerimientoInsumoRepo.query().select('producto_id, etapa_id, receta_etapa_id').where('requerimiento_id', Number(requerimientoId)).where('comprado', 1).all().map((r) => `${Number(r.producto_id)}|${Number(r.receta_etapa_id || r.etapa_id || 0)}`))
         : null;
-      planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos: det?.insumos, insumosComprados, user });
+      // Compra consolidada entre lotes hermanos (§29): si este requerimiento
+      // es un lote k/N de una misma generación desde curva, la primera OC
+      // suma el faltante de los hermanos aún no lanzados y los marca
+      // comprados (su lanzamiento posterior no duplica).
+      let consolidadoHermanos = null;
+      if (requerimientoId && requerimientoRow) {
+        const mLote = String(requerimientoRow.observaciones || '').match(/^(.*) · Lote \d+\/\d+$/);
+        if (mLote) {
+          const prefijo = mLote[1];
+          const hermanos = pedidoRepo.query()
+            .select('id, observaciones, estado')
+            .where('plantilla_id', requerimientoRow.plantilla_id)
+            .where('id', '!=', Number(requerimientoId))
+            .all()
+            .filter((r) => String(r.observaciones || '').startsWith(`${prefijo} · Lote `)
+              && !['Cancelado', 'Entregado'].includes(String(r.estado || '')));
+          const idsHermanos = hermanos.map((r) => Number(r.id)).filter(Boolean);
+          const conOrdenActiva = new Set(
+            idsHermanos.length
+              ? ordenRepo.query().select('requerimiento_id, estado').whereIn('requerimiento_id', idsHermanos).all()
+                .filter((o) => String(o.estado || '') !== ESTADOS_ORDEN.CANCELADA)
+                .map((o) => Number(o.requerimiento_id))
+              : [],
+          );
+          const idsPendientes = idsHermanos.filter((id) => !conOrdenActiva.has(id));
+          if (idsPendientes.length) {
+            const porProducto = new Map();
+            const filasSnap = requerimientoInsumoRepo.query()
+              .select('producto_id, cantidad_a_comprar, tipo')
+              .whereIn('requerimiento_id', idsPendientes)
+              .where('comprado', 0)
+              .all();
+            for (const f of filasSnap) {
+              if (String(f.tipo || '') === 'servicio') continue;
+              const pid = Number(f.producto_id);
+              porProducto.set(pid, Number(((porProducto.get(pid) || 0) + Number(f.cantidad_a_comprar || 0)).toFixed(4)));
+            }
+            if (porProducto.size) consolidadoHermanos = { porProducto, requerimientoIds: idsPendientes };
+          }
+        }
+      }
+      planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos: det?.insumos, insumosComprados, consolidadoHermanos, user });
     }
     if (requerimientoId) {
       const ped = pedidoRepo.findById(Number(requerimientoId));
@@ -1178,6 +1237,7 @@ export class ProduccionService {
         ...(baseCodigoOrden ? { codigo: `${baseCodigoOrden}-${sufijo}` } : {}),
         lineas: t.lineas,
       ...(t.taller_id ? { taller_id: Number(t.taller_id) } : {}),
+      ...(t.centro_trabajo_id ? { centro_trabajo_id: Number(t.centro_trabajo_id) } : {}),
       ...(t.fecha_inicio ? { fecha_inicio: t.fecha_inicio } : {}),
       ...(t.fecha_objetivo ? { fecha_objetivo: t.fecha_objetivo } : {}),
       lote_personalizado: t.lote_personalizado,
@@ -1330,6 +1390,21 @@ export class ProduccionService {
 
     const nextTallerId = nextTallerIdPre;
     if (nextTallerId) ensureUbicacionTaller(nextTallerId);
+    // Centro explícito de la etapa: validado si viene; si cambia el taller
+    // sin centro nuevo, se resuelve al centro del taller nuevo (o null).
+    let nextCentroTrabajoId;
+    if (b.centro_trabajo_id !== undefined) {
+      nextCentroTrabajoId = b.centro_trabajo_id ? Number(b.centro_trabajo_id) : null;
+      if (nextCentroTrabajoId && !centroTrabajoRepo.findById(nextCentroTrabajoId)) {
+        throw new Error(`Centro de trabajo #${nextCentroTrabajoId} inexistente.`);
+      }
+    } else if (cambioTaller) {
+      nextCentroTrabajoId = nextTallerId
+        ? (this.listCentrosTrabajo().find(c => c.tipo === 'taller' && Number(c.contacto_id || 0) === Number(nextTallerId))?.id || null)
+        : null;
+    } else {
+      nextCentroTrabajoId = etapa.centro_trabajo_id || null;
+    }
     const nextPlanCuentaId = b.plan_cuenta_id !== undefined ? (b.plan_cuenta_id ? Number(b.plan_cuenta_id) : null) : (etapa.plan_cuenta_id || null);
     let nextCompraId = etapa.compra_id || null;
 
@@ -1349,6 +1424,7 @@ export class ProduccionService {
       empleado_id: b.empleado_id !== undefined ? (b.empleado_id ? Number(b.empleado_id) : null) : (etapa.empleado_id || null),
       horas_trabajadas: b.horas_trabajadas !== undefined ? Math.max(0, Number(b.horas_trabajadas) || 0) : (Number(etapa.horas_trabajadas) || 0),
       taller_id: nextTallerId,
+      centro_trabajo_id: nextCentroTrabajoId,
       tarifa_unidad: tarifaEtapa,
       plan_cuenta_id: nextPlanCuentaId,
       compra_id: nextCompraId,

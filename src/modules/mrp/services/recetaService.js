@@ -17,6 +17,13 @@ export const recetaEtapaRepo = new BaseRepository({ model: MODELS.receta_etapas 
 export const recetaLineaRepo = new BaseRepository({ model: MODELS.receta_lineas });
 const recetaLineaVarianteRepo = new BaseRepository({ model: MODELS.receta_linea_variantes });
 const varianteRepo = new BaseRepository({ model: MODELS.variantes });
+const centroTrabajoRepo = new BaseRepository({ model: MODELS.centros_trabajo });
+
+function centroTrabajoIdValido(id) {
+  if (!id) return null;
+  if (!centroTrabajoRepo.findById(Number(id))) throw new Error(`Centro de trabajo #${id} inexistente.`);
+  return Number(id);
+}
 
 export function applicableQtyForLine(productoRow, cantidad, variantesArr) {
   const qty = Number(cantidad) || 0;
@@ -161,6 +168,7 @@ function cloneDefaultEtapasToReceta(recetaId) {
       costo_unidad: Number(d.costo_unidad) || 0,
       minutos_por_unidad: Number(d.minutos_por_unidad) || 0,
       taller_id: d.taller_id || null,
+      centro_trabajo_id: d.centro_trabajo_id || null,
       plan_cuenta_id: d.plan_cuenta_id || null,
     });
     idMap.set(d.id, newId);
@@ -357,7 +365,7 @@ export function deleteReceta(id) {
   return recetaRepo.delete(id);
 }
 
-export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data = '', etapa_config_id = null }, user = null) {
+export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, centro_trabajo_id, plan_cuenta_id, depende_de_id, imagen_data = '', etapa_config_id = null }, user = null) {
   const etapaId = recetaEtapaRepo.create({
     receta_id: recetaId,
     etapa_config_id: etapa_config_id ? Number(etapa_config_id) : null,
@@ -368,6 +376,7 @@ export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias
     costo_unidad: Math.max(0, Number(costo_unidad) || 0),
     minutos_por_unidad: Math.max(0, Number(minutos_por_unidad) || 0),
     taller_id: taller_id ? Number(taller_id) : null,
+    centro_trabajo_id: centroTrabajoIdValido(centro_trabajo_id),
     plan_cuenta_id: plan_cuenta_id ? Number(plan_cuenta_id) : null,
     depende_de_id: depende_de_id ? Number(depende_de_id) : null,
     imagen_data: String(imagen_data || ''),
@@ -376,7 +385,7 @@ export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias
   return etapaId;
 }
 
-export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data }, user = null) {
+export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, centro_trabajo_id, plan_cuenta_id, depende_de_id, imagen_data }, user = null) {
   const existing = recetaEtapaRepo.findById(id);
   if (!existing) return false;
   const nextDep = depende_de_id !== undefined
@@ -390,6 +399,7 @@ export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimad
     costo_unidad: costo_unidad !== undefined ? Math.max(0, Number(costo_unidad) || 0) : (existing.costo_unidad ?? 0),
     minutos_por_unidad: minutos_por_unidad !== undefined ? Math.max(0, Number(minutos_por_unidad) || 0) : (existing.minutos_por_unidad ?? 0),
     taller_id: taller_id !== undefined ? (taller_id ? Number(taller_id) : null) : (existing.taller_id ?? null),
+    centro_trabajo_id: centro_trabajo_id !== undefined ? centroTrabajoIdValido(centro_trabajo_id) : (existing.centro_trabajo_id ?? null),
     plan_cuenta_id: plan_cuenta_id !== undefined ? (plan_cuenta_id ? Number(plan_cuenta_id) : null) : (existing.plan_cuenta_id ?? null),
     depende_de_id: nextDep,
     imagen_data: imagen_data !== undefined ? String(imagen_data || '') : (existing.imagen_data || ''),
@@ -675,6 +685,7 @@ export function duplicateReceta(sourceRecetaId, opts = {}, user = null) {
         costo_unidad: Math.max(0, Number(et.costo_unidad) || 0),
         minutos_por_unidad: Math.max(0, Number(et.minutos_por_unidad) || 0),
         taller_id: et.taller_id ? Number(et.taller_id) : null,
+        centro_trabajo_id: et.centro_trabajo_id ? Number(et.centro_trabajo_id) : null,
         plan_cuenta_id: et.plan_cuenta_id ? Number(et.plan_cuenta_id) : null,
         imagen_data: et.imagen_data || '',
         depende_de_receta_etapa_id: null,

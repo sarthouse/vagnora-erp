@@ -10,7 +10,7 @@ import { toProductoOption } from '../../inventario/components/quickCreateProduct
 
 export async function renderRecetaDetalleView({ id }) {
   const root = document.getElementById('app-view');
-  const [detalle, plantillas, productos, unidades, variantes, talleres, planCuentas] = await Promise.all([
+  const [detalle, plantillas, productos, unidades, variantes, talleres, planCuentas, centrosTrabajo] = await Promise.all([
     api(`/api/recetas/${id}`),
     api('/api/plantillas?se_fabrica=1'),
     api('/api/productos'),
@@ -18,6 +18,7 @@ export async function renderRecetaDetalleView({ id }) {
     api('/api/variantes'),
     api('/api/contactos?es_taller=1').catch(() => []),
     api('/api/tesoreria/plan-cuentas').catch(() => []),
+    api('/api/centros-trabajo').catch(() => []),
   ]);
 
   const { receta, lineas } = detalle;
@@ -410,6 +411,7 @@ export async function renderRecetaDetalleView({ id }) {
         const etapasSheetHost = container.querySelector('#receta-etapas-sheet');
         if (etapasSheetHost) {
           const tallerMap = new Map(talleres.map(t => [String(t.id), t.nombre]));
+          const centroMap = new Map((centrosTrabajo || []).map(c => [String(c.id), c.nombre]));
           const cuentaMap = new Map(cuentasEgreso.map(c => [String(c.id), `${c.codigo} · ${c.nombre}`]));
           const etapaNameMap = new Map(etapas.map(e => [String(e.id), e.nombre]));
 
@@ -424,6 +426,7 @@ export async function renderRecetaDetalleView({ id }) {
               dias_estimados: 1,
               costo_unidad: 0,
               taller_id: '',
+              centro_trabajo_id: '',
               plan_cuenta_id: '',
               depende_de_id: '',
               imagen_data: '',
@@ -440,6 +443,7 @@ export async function renderRecetaDetalleView({ id }) {
                     dias_estimados: Number(row.dias_estimados) || 1,
                     costo_unidad: Number(row.costo_unidad) || 0,
                     taller_id: row.taller_id ? Number(row.taller_id) : null,
+                    centro_trabajo_id: row.centro_trabajo_id ? Number(row.centro_trabajo_id) : null,
                     plan_cuenta_id: row.plan_cuenta_id ? Number(row.plan_cuenta_id) : null,
                     depende_de_id: row.depende_de_id ? Number(row.depende_de_id) : null,
                   }),
@@ -503,6 +507,15 @@ export async function renderRecetaDetalleView({ id }) {
                 render: et => (et.taller_id ? esc(tallerMap.get(String(et.taller_id)) || '-') : '<span class="muted">-- Sin taller --</span>'),
               },
               {
+                key: 'centro_trabajo_id',
+                label: 'Centro',
+                type: 'select',
+                options: [{ value: '', label: '-- Sin centro --' }, ...(centrosTrabajo || []).map(c => ({ value: String(c.id), label: `${c.nombre}${c.tipo === 'taller' ? ' (taller)' : ''}` }))],
+                getValue: et => (et.centro_trabajo_id ? String(et.centro_trabajo_id) : ''),
+                parse: v => (v ? Number(v) : null),
+                render: et => (et.centro_trabajo_id ? esc(centroMap.get(String(et.centro_trabajo_id)) || '-') : '<span class="muted">-- Sin centro --</span>'),
+              },
+              {
                 key: 'plan_cuenta_id',
                 label: 'Cuenta Contable',
                 type: 'select',
@@ -550,6 +563,7 @@ export async function renderRecetaDetalleView({ id }) {
                     dias_estimados: key === 'dias_estimados' ? Number(value) : (Number(row.dias_estimados) || 1),
                     costo_unidad: key === 'costo_unidad' ? Number(value) : (Number(row.costo_unidad) || 0),
                     taller_id: key === 'taller_id' ? (value ? Number(value) : null) : (row.taller_id ? Number(row.taller_id) : null),
+                    centro_trabajo_id: key === 'centro_trabajo_id' ? (value ? Number(value) : null) : (row.centro_trabajo_id ? Number(row.centro_trabajo_id) : null),
                     plan_cuenta_id: key === 'plan_cuenta_id' ? (value ? Number(value) : null) : (row.plan_cuenta_id ? Number(row.plan_cuenta_id) : null),
                     depende_de_id: key === 'depende_de_id' ? (value ? Number(value) : null) : (row.depende_de_id ? Number(row.depende_de_id) : null),
                     imagen_data: row.imagen_data || '',

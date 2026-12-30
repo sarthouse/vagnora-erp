@@ -300,6 +300,41 @@ test('Capacidad y rendimiento: centro con límite diario, excedente detectado y 
   }, 'cap_rend');
 });
 
+test('Centro explícito: la carga interna va al centro de la etapa, no al primer interno', async () => {
+  registerDomainSubscribers();
+  await withIsolatedDb(async () => {
+    const produccion = new ProduccionService();
+    const corte = produccion.createCentroTrabajo({ nombre: 'Corte Interno', tipo: 'interno', capacidad_unidades_dia: 50 });
+    const montado = produccion.createCentroTrabajo({ nombre: 'Montado Interno', tipo: 'interno', capacidad_unidades_dia: 10 });
+    const corteId = typeof corte === 'object' ? (corte.id ?? corte.centro_trabajo_id) : corte;
+    const montadoId = typeof montado === 'object' ? (montado.id ?? montado.centro_trabajo_id) : montado;
+
+    const modPltId = prodSvc.createPlantilla({
+      nombre: 'Zapato Centro', codigo: 'ZAP-CEN', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] },
+    });
+    const modProd = productoRepo.query().where('plantilla_id', modPltId).get();
+    const recId = recetaSvc.createReceta({ plantilla_id: modPltId, nombre: 'Receta centro', activa: true });
+    recetaSvc.addRecetaEtapa(recId, { nombre: 'Montado centro', orden: 1, dias_estimados: 2, costo_unidad: 10, centro_trabajo_id: montadoId });
+
+    const ordenId = produccion.createOrden({
+      plantilla_id: modPltId, receta_id: recId, fecha_inicio: '2026-11-20', generar_documentos: false,
+      lineas: [{ producto_id: modProd.id, cantidad: 40 }],
+    });
+    const det = produccion.getOrdenDetalle(ordenId);
+    const etapa = det.etapas.find(e => e.nombre === 'Montado centro');
+    assert.ok(etapa);
+    assert.equal(Number(etapa.centro_trabajo_id), Number(montadoId), 'snapshot del centro explícito en la orden');
+    assert.equal(etapa.centro_nombre, 'Montado Interno');
+
+    const cap = produccion.getCapacidadTrabajo({ desde: '2026-11-20', hasta: '2026-12-31' });
+    const enMontado = cap.dias.filter(d => Number(d.centro_id) === Number(montadoId) && Number(d.carga_unidades) > 0);
+    const enCorte = cap.dias.filter(d => Number(d.centro_id) === Number(corteId) && Number(d.carga_unidades) > 0);
+    assert.ok(enMontado.length > 0, 'la carga cae en Montado');
+    assert.equal(enCorte.length, 0, 'y no en el primer interno (Corte)');
+    assert.ok(enMontado.some(d => d.excedido), '40 u. en 2 días contra 10/día excede en Montado');
+  }, 'centro_expl');
+});
+
 test('Presentaciones en ventas y operaciones: apagado no cambia nada; encendido normaliza', async () => {
   registerDomainSubscribers();
   await withIsolatedDb(async () => {

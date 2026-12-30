@@ -31,7 +31,6 @@
 | 20 | Cobranza sistemática: diferidos (canal WhatsApp y escalamiento intra-escalón) | S/M | Núcleo escalonado SMS/email ya hecho; quedan los dos diferidos |
 | 21 | Archivos: retención y purga de adjuntos | M | Búsqueda por contenido, organización y links ya hechos; falta la política de retención |
 | 22 | Conversaciones, llamadas y UI (respuestas compartidas, hilos, reunión desde calendario) | S/M | Borradores, salud TURN e IA en el hilo ya hechos |
-| 23 | Lotes chicos de producción: centro explícito por etapa y compra consolidada entre lotes | S/M | Reparto por modal, lote por tarea y formato año ya hechos |
 | 24 | BI: resto menor (CQRS-lite y fuentes `ordenes_produccion`/eventos) | S/M | Núcleo BI ya cerrado; quedan las proyecciones y las fuentes nuevas |
 | — | Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
@@ -547,23 +546,3 @@ El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por
 - Escribir en un chat, cambiar a otro y volver restaura el texto; enviarlo lo borra del borrador.
 - Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
 - Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.
-
-## 29. Lotes chicos de producción: máximo de unidades por requerimiento — [EN CURSO]
-
-**Estado actual:** no hay partición automática. `createRequerimientosFromCurva` agrupa toda la curva de cada plantilla en un único requerimiento, y partir un lote grande en trozos (ej. 100 pares en 4 de 25) exige crear N requerimientos a mano, confirmar y lanzar cada uno por separado (la guardia vigente admite una sola orden activa por requerimiento). Cada lote tiene snapshot, orden, etapas, remitos y OCs propios, con tres efectos verificados: (a) el mínimo de compra, la presentación y el escalón de tarifa se aplican **por lote** —sobrestock por mínimos y más documentos de compra—; (b) el stock de DEP-CENTRAL se asigna por orden de lanzamiento, no proporcional entre lotes; (c) el cupo del taller cuenta etapas en curso por lote, no pares.
-
-**Avance ✅ — plan maestro + reparto por modal (hecho):** el requerimiento confirmado actúa como plan maestro y su ficha ofrece **«Repartir en órdenes»**: una grilla variantes × tareas donde se asignan cantidades por variante a cada tarea, con sugerencia automática proporcional hasta un máximo editable (default 25, solo advertencia si se supera), lote por tarea vacío por defecto (el ingreso de terminado usa el código de la orden, con su sufijo de reparto; el requerimiento nunca lleva sufijo), taller por tarea y ayuda de capacidad diaria del centro del taller. El backend valida el reparto completo contra el pendiente por variante (órdenes parciales: lo ya lanzado en órdenes vivas se descuenta) y crea todas las órdenes en una transacción (`POST /api/requerimientos/:id/ordenes`); el ingreso de terminado mueve el stock con el lote de cada orden en el quant de PROD-TERM. El detalle de insumos del requerimiento además se guarda y muestra **por etapa de la receta** (ordenado por etapa, con tilde Comprado por insumo-etapa y match equivalente al lanzar), el taller propio de cada etapa de la receta manda sobre el taller de la tarea, y cambiar el proveedor de una OC recalcula los precios de sus líneas con la tarifa nueva. Las secuencias `requerimiento`, `orden` y `orden_compra` llevan **formato año** (`REQ-2026-000001`, `OP-2026-00001`); el reparto consume un solo número de orden y cada tarea suma su sufijo (`OP-2026-00001-A/B…`), mientras que la orden simple conserva el código sin sufijo. **Queda pendiente:** centro de trabajo explícito por etapa (hoy la carga interna se imputa al primer centro interno) y compra consolidada automática entre lotes hermanos (hoy se resuelve con una OC manual + tilde Comprado).
-
-**Propuesta:**
-
-- Parámetro «máximo de unidades por lote» (ej. 25 pares) en la generación de requerimientos desde la curva —y, si el alta manual lo justifica, también ahí—: parte las cantidades por variante en trozos que no superan el máximo, conservando el total y el reparto por talle. Cada trozo nace como requerimiento en Borrador con su snapshot, identificable como lote n.º k de N (observación o campo de lote).
-- Vista previa en pantalla al generar: cuántos lotes resultan y con qué reparto, antes de confirmar. Sin el parámetro (vacío/0), el comportamiento actual queda intacto (un requerimiento por plantilla).
-- Compras: el flujo recomendado sigue siendo comprar consolidado antes de lanzar (OC manual única + tilde «Comprado» en cada lote, que ya impide la OC automática duplicada por lote). Queda como decisión de implementación si, además, la generación debe ofrecer consolidar las OCs de los lotes hermanos en una sola por proveedor al lanzar el primero; sin esa opción, el aviso en la vista previa debe decir que cada lote genera sus documentos.
-- Convivencia con las órdenes parciales contra requerimiento: si esa función entra, el split por requerimientos sigue siendo la vía para lotes con entregas y seguimiento independientes; no comparten guardia ni pendiente.
-
-### Criterio de aceptación
-
-- Una curva de 100 pares con máximo 25 genera 4 requerimientos que suman 100, sin perder ni duplicar unidades por variante, cada uno con su snapshot correcto.
-- Sin máximo configurado, la generación actual no cambia (tests existentes de curva/requerimientos en verde).
-- Lanzar un lote no bloquea a los demás, y ninguno genera OC duplicada si el insumo está marcado Comprado o ya ingresó por una compra consolidada.
-- La vista previa muestra la cantidad de lotes resultante antes de crearlos.

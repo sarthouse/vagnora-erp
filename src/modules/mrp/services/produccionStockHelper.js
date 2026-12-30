@@ -16,6 +16,7 @@ const operacionStockRepo = new BaseRepository({ table: 'operaciones_stock' });
 const opLineaRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
 const contactoRepo = new BaseRepository({ table: 'contactos' });
 const prodProvRepo = new BaseRepository({ table: 'producto_proveedores' });
+const reqInsumoRepo = new BaseRepository({ table: 'requerimiento_insumos' });
 
 /** Código de la ubicación propia de cada taller externo (una por contacto taller). */
 export function codigoUbicacionTaller(tallerId) {
@@ -121,7 +122,7 @@ export function explodeRecetaLineForOrden(line, ordenLineas, udmCompra) {
  * los insumos sin taller quedan en el remito genérico legacy (`TALLER-EXT`).
  * El disponible se mide en DEP-CENTRAL y se asigna en orden de etapa.
  */
-export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos = [], insumosComprados = null, user = null }) {
+export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos = [], insumosComprados = null, consolidadoHermanos = null, user = null }) {
   if (!insumos || insumos.length === 0) return;
   // Insumos ya marcados «Comprado» en el requerimiento (compra encargada por fuera
   // del sistema): no se les genera OC automática, para no duplicar la compra.
@@ -156,6 +157,7 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
 
   const gruposRemito = new Map();
   const comprasPorProveedor = new Map();
+  const productosConsolidados = new Set();
   const prodCache = new Map();
 
   for (const ins of insumos) {
@@ -224,8 +226,13 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
       // contacto sistema «Proveedor a definir», bloqueada para enviar hasta que
       // se le asigne el proveedor real en su ficha.
       if (!provId) provId = asegurarProveedorADefinir();
+      // Consolidación entre lotes hermanos: el faltante de esta orden más el
+      // lote bruto de compra de los hermanos aún no lanzados (una sola OC).
+      const extraHermanos = consolidadoHermanos?.porProducto?.get(Number(ins.producto_id)) || 0;
+      const faltanteTotal = faltante + extraHermanos;
+      if (extraHermanos > 0) productosConsolidados.add(Number(ins.producto_id));
       const minimo = Number(prod.minimo_compra || 0);
-      const qtyBase = minimo > 0 ? Math.max(faltante, minimo) : faltante;
+      const qtyBase = minimo > 0 ? Math.max(faltanteTotal, minimo) : faltanteTotal;
       const resuelto = resolverPrecioCompra({
         contacto_id: provId,
         producto_id: ins.producto_id,
@@ -292,9 +299,23 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
       estado: ESTADOS_OC.BORRADOR,
       observaciones: esADefinir
         ? `Generado automáticamente por faltante en ${codigo} — completar el proveedor real antes de enviar`
-        : `Generado automáticamente por faltante en ${codigo}`,
+        : `Generado automáticamente por faltante en ${codigo}${productosConsolidados.size ? ' (incluye lotes hermanos)' : ''}`,
       lineas: cLineas,
     }, user);
+  }
+
+  // Los hermanos ya quedaron cubiertos por la OC consolidada: marcarlos
+  // comprados para que su lanzamiento no genere una OC duplicada.
+  if (productosConsolidados.size && consolidadoHermanos?.requerimientoIds?.length) {
+    for (const fila of reqInsumoRepo.query()
+      .select('id, producto_id')
+      .whereIn('requerimiento_id', consolidadoHermanos.requerimientoIds)
+      .where('comprado', 0)
+      .all()) {
+      if (productosConsolidados.has(Number(fila.producto_id))) {
+        reqInsumoRepo.update(fila.id, { comprado: 1 });
+      }
+    }
   }
 }
 

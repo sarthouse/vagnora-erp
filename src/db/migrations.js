@@ -1226,6 +1226,69 @@ export function activarFormatoAnioSecuencias(db) {
   return Number(r?.changes || 0) > 0;
 }
 
+/**
+ * Backfill de `centro_trabajo_id` en etapas (§29): desde la configuración de
+ * etapa, luego por taller (centro tipo taller del contacto) y, para internas,
+ * solo si hay un único centro interno activo por empresa. El resto queda sin
+ * asignar a propósito (visible en capacidad, no imputado a ciegas).
+ */
+export function backfillCentroTrabajoEtapas(db) {
+  if (!existeTabla(db, 'centros_trabajo') || !existeTabla(db, 'receta_etapas') || !existeTabla(db, 'orden_etapas')) return false;
+  let cambios = 0;
+  // centros_trabajo es catálogo compartido (sin empresa_id): el backfill no
+  // segmenta por empresa, igual que el resto de los consumidores.
+  const centros = db.prepare("SELECT id, tipo, contacto_id, activo FROM centros_trabajo").all();
+  const centroPorTaller = new Map();
+  const internos = [];
+  for (const c of centros) {
+    if (c.tipo === 'taller' && c.contacto_id) centroPorTaller.set(Number(c.contacto_id), Number(c.id));
+    if (c.tipo === 'interno' && Number(c.activo ?? 1) === 1) internos.push(Number(c.id));
+  }
+  const unicoInterno = () => (internos.length === 1 ? internos[0] : null);
+
+  if (existeTabla(db, 'etapas_config') && columnasDeTabla(db, 'etapas_config').has('centro_trabajo_id')
+    && columnasDeTabla(db, 'receta_etapas').has('centro_trabajo_id')) {
+    cambios += db.prepare(`
+      UPDATE receta_etapas SET centro_trabajo_id = (
+        SELECT ec.centro_trabajo_id FROM etapas_config ec WHERE ec.id = receta_etapas.etapa_config_id
+      ) WHERE (centro_trabajo_id IS NULL OR centro_trabajo_id = 0)
+        AND etapa_config_id IN (SELECT id FROM etapas_config WHERE centro_trabajo_id IS NOT NULL)
+    `).run().changes || 0;
+  }
+
+  const resolverUpdate = (tabla) => db.prepare(`UPDATE ${tabla} SET centro_trabajo_id = ? WHERE id = ?`);
+  if (columnasDeTabla(db, 'receta_etapas').has('centro_trabajo_id')) {
+    const upd = resolverUpdate('receta_etapas');
+    const filas = db.prepare("SELECT id, taller_id FROM receta_etapas WHERE centro_trabajo_id IS NULL OR centro_trabajo_id = 0").all();
+    for (const f of filas) {
+      const dest = (f.taller_id && centroPorTaller.get(Number(f.taller_id))) || unicoInterno();
+      if (dest) cambios += upd.run(dest, f.id).changes || 0;
+    }
+  }
+  if (columnasDeTabla(db, 'orden_etapas').has('centro_trabajo_id')) {
+    const upd = resolverUpdate('orden_etapas');
+    // Primero hereda de su receta; después taller; después único interno.
+    if (columnasDeTabla(db, 'orden_etapas').has('receta_etapa_id')) {
+      cambios += db.prepare(`
+        UPDATE orden_etapas SET centro_trabajo_id = (
+          SELECT re.centro_trabajo_id FROM receta_etapas re WHERE re.id = orden_etapas.receta_etapa_id
+        ) WHERE (centro_trabajo_id IS NULL OR centro_trabajo_id = 0)
+          AND receta_etapa_id IN (SELECT id FROM receta_etapas WHERE centro_trabajo_id IS NOT NULL)
+      `).run().changes || 0;
+    }
+    const filas = db.prepare(`
+      SELECT oe.id, oe.taller_id
+      FROM orden_etapas oe
+      WHERE oe.centro_trabajo_id IS NULL OR oe.centro_trabajo_id = 0
+    `).all();
+    for (const f of filas) {
+      const dest = (f.taller_id && centroPorTaller.get(Number(f.taller_id))) || unicoInterno();
+      if (dest) cambios += upd.run(dest, f.id).changes || 0;
+    }
+  }
+  return cambios > 0;
+}
+
 export function runPostSchemaMigrations(db) {
   const resultados = [];
   const paso = (id, fn, opciones) => {
@@ -1247,5 +1310,6 @@ export function runPostSchemaMigrations(db) {
   paso('ajustar_secuencias_internas_sin_pv', () => ajustarSecuenciasInternasSinPv(db));
   paso('backfill_codigo_requerimientos', () => backfillCodigoRequerimientos(db));
   paso('activar_formato_anio_secuencias', () => activarFormatoAnioSecuencias(db));
+  paso('backfill_centro_trabajo_etapas', () => backfillCentroTrabajoEtapas(db));
   return resultados;
 }

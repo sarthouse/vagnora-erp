@@ -3,6 +3,12 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). La numeración citada es la vigente al momento de cada cierre (renumerado el 2026-12-12, el 2026-12-22 y el 2026-12-28 al retirar ítems cerrados).
 
+## 2026-12-30 - Lotes chicos de producción cerrado: centro explícito, partición automática y compra consolidada
+
+- ✅ **Centro de trabajo explícito por etapa:** `centro_trabajo_id` en `etapas_config`, `receta_etapas` y `orden_etapas` (snapshot al crear la orden, con override por tarea en el reparto y por etapa en la ficha); selector en la receta y en la orden; la capacidad resuelve explícito → taller → sin asignar (sin imputar al primer interno) y el modal de reparto muestra la capacidad del centro elegido. Backfill idempotente `backfill_centro_trabajo_etapas` (config → taller → único interno). Verificado en `tests/paquetesProduccion.test.js`.
+- ✅ **Partición automática desde la curva:** `createRequerimientosFromCurva` acepta `max_unidades_lote` y parte cada plantilla en trozos que no lo superan (secuencial por variante, total y reparto por talle conservados, observación `Lote k/N`); la ficha del Presupuesto suma el campo con vista previa de lotes. Sin máximo, el comportamiento anterior queda intacto.
+- ✅ **Compra consolidada entre lotes hermanos:** al lanzar el primer lote, la OC automática suma el lote bruto de compra de los hermanos aún no lanzados (misma generación `Lote k/N`) y los marca comprados para no duplicar al lanzarlos. Verificado en `tests/requerimientoFixes.test.js`.
+
 ## 2026-12-29 - Circuito requerimiento→orden cerrado: aviso al taller y generación desde la curva
 
 - ✅ **Aviso al taller al asignar/reasignar:** nuevo evento `orden.etapa_taller_asignada` (catálogo de webhooks, por lo que queda suscribible por tópicos de Conversaciones y Slack) con el enlace al portal del taller reutilizando el token vigente de la etapa; emitido al crear la orden (deduplicado por taller) y al reasignar en una etapa. El correo al taller va por binding opt-in evento↔plantilla (destinatario `contacto_entidad` = taller, variables `orden`/`etapa`/`taller`/`link_portal`), encolado como el resto de envíos automáticos. Verificado en `tests/ordenesCompra.test.js` y `tests/mailBindings.test.js`.

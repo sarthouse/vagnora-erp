@@ -46,12 +46,14 @@ export async function renderPresupuestoDetalleView(container, params) {
               title: 'Generar requerimientos desde la curva',
               size: 'md',
               bodyHtml: `
-                <div class="muted text-sm mb-sm">Se crea un requerimiento en borrador por cada modelo con cantidades en la curva, con su lista de insumos de la receta.</div>
+                <div class="muted text-sm mb-sm">Se crea un requerimiento en borrador por cada modelo con cantidades en la curva, con su lista de insumos de la receta. Con un máximo por lote, cada modelo se parte en tandas de ese tamaño.</div>
                 <div class="form-grid">
                   <label><span>Fecha del requerimiento *</span><input type="date" id="genreq-fecha" value="${esc(fechaDef)}" /></label>
                   <label><span>Fecha estimada de entrega</span><input type="date" id="genreq-fecha-est" value="${esc(fechaEstDef)}" /></label>
                   <label><span>Taller por defecto</span><select id="genreq-taller"><option value="">Sin taller por defecto</option>${(talleres || []).map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select></label>
+                  <label><span>Máximo por lote (pares, 0 = sin partir)</span><input type="number" min="0" step="1" id="genreq-max" value="0" /></label>
                 </div>
+                <div class="muted text-sm mt-sm" id="genreq-preview"></div>
               `,
               footerHtml: `
                 <button type="button" class="btn" data-ve-cancel>Cancelar</button>
@@ -59,14 +61,38 @@ export async function renderPresupuestoDetalleView(container, params) {
               `,
               onMount: (el, cleanup) => {
                 el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+                const previewLotes = () => {
+                  const max = Math.max(0, Number(el.querySelector('#genreq-max')?.value) || 0);
+                  const prev = el.querySelector('#genreq-preview');
+                  if (!prev) return;
+                  if (!(max > 0)) { prev.textContent = 'Sin máximo: un requerimiento por modelo.'; return; }
+                  const filas = (p.items || p.curva || []).filter((r) => Number(r.cantidad) > 0);
+                  const porModelo = new Map();
+                  for (const r of filas) {
+                    const k = r.plantilla_id ?? r.plantilla_nombre ?? 'modelo';
+                    porModelo.set(k, (porModelo.get(k) || 0) + Number(r.cantidad || 0));
+                  }
+                  if (!porModelo.size) { prev.textContent = `Máximo ${max} por lote (la vista previa exacta se calcula al generar).`; return; }
+                  let totalLotes = 0;
+                  const detalle = [];
+                  for (const tot of porModelo.values()) {
+                    const n = Math.ceil(tot / max);
+                    totalLotes += n;
+                    detalle.push(`${fmtNum(tot)} → ${n} lote(s)`);
+                  }
+                  prev.textContent = `Vista previa con máximo ${max}: se crean ${totalLotes} lote(s) (${detalle.join(' · ')}). Cada lote genera sus documentos de compra, salvo insumos marcados como comprados.`;
+                };
+                el.querySelector('#genreq-max')?.addEventListener('input', previewLotes);
+                previewLotes();
                 el.querySelector('[data-ve-ok]')?.addEventListener('click', async () => {
                   const fecha = el.querySelector('#genreq-fecha')?.value || fechaDef;
                   const fechaEst = el.querySelector('#genreq-fecha-est')?.value || '';
                   const tallerId = el.querySelector('#genreq-taller')?.value || '';
+                  const maxLote = Math.max(0, Number(el.querySelector('#genreq-max')?.value) || 0);
                   try {
                     const res = await api(`/api/presupuestos/${p.id}/to-requerimientos`, {
                       method: 'POST',
-                      body: { fecha, ...(fechaEst ? { fecha_est: fechaEst } : {}), ...(tallerId ? { taller_id: Number(tallerId) } : {}) },
+                      body: { fecha, ...(fechaEst ? { fecha_est: fechaEst } : {}), ...(tallerId ? { taller_id: Number(tallerId) } : {}), ...(maxLote > 0 ? { max_unidades_lote: maxLote } : {}) },
                     });
                     const creados = res?.created || [];
                     cleanup();

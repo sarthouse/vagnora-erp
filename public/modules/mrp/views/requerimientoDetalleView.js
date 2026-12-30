@@ -70,10 +70,18 @@ export async function renderRequerimientoDetalleView({ id }) {
     }];
 
     const totalTarea = (t) => [...t.cells.values()].reduce((s, v) => s + (Number(v) || 0), 0);
-    const capacidadDe = (tallerId) => {
-      if (!tallerId) return null;
-      const c = (centros || []).find((x) => Number(x.contacto_id) === Number(tallerId));
+    const capacidadDe = (t) => {
+      const expl = t.centro_trabajo_id ? (centros || []).find((x) => Number(x.id) === Number(t.centro_trabajo_id)) : null;
+      if (expl) return Number(expl.capacidad_unidades_dia || 0);
+      if (!t.taller_id) return null;
+      const c = (centros || []).find((x) => Number(x.contacto_id) === Number(t.taller_id));
       return c ? Number(c.capacidad_unidades_dia || 0) : null;
+    };
+    const capTxtDe = (t) => {
+      const cap = capacidadDe(t);
+      if (t.centro_trabajo_id) return cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(totalTarea(t) / cap)} días` : 'Sin límite de capacidad';
+      if (!t.taller_id) return 'Sin taller';
+      return cap === null ? '<a href="/produccion/seguimiento" data-link>Sin centro cargado</a>' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(totalTarea(t) / cap)} días` : 'Sin límite de capacidad');
     };
 
     const sugerir = () => {
@@ -148,18 +156,19 @@ export async function renderRequerimientoDetalleView({ id }) {
           const bar = el.querySelector('#rep-tareas-bar');
           if (bar) {
             bar.innerHTML = tareas.map((t, i) => {
-              const cap = capacidadDe(t.taller_id);
               const tot = totalTarea(t);
-              const capTxt = !t.taller_id ? 'Sin taller' : (cap === null ? '<a href="/produccion/seguimiento" data-link>Sin centro cargado</a>' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
+              const capTxt = capTxtDe(t);
               return `<div class="form-grid mb-sm">
                 <label><span>Tarea ${String.fromCharCode(65 + i)} — Lote</span><input type="text" class="rep-lote" data-i="${i}" value="${esc(t.lote)}" placeholder="Código de la orden" /></label>
                 <label><span>Taller</span><select class="rep-taller" data-i="${i}"><option value="">Sin taller por defecto</option>${(talleres || []).map((x) => `<option value="${x.id}" ${String(t.taller_id) === String(x.id) ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+                <label><span>Centro de trabajo</span><select class="rep-centro" data-i="${i}"><option value="">Según etapa/taller</option>${(centros || []).map((x) => `<option value="${x.id}" ${String(t.centro_trabajo_id || '') === String(x.id) ? 'selected' : ''}>${esc(x.nombre)}${x.tipo === 'taller' ? ' (taller)' : ''}</option>`).join('')}</select></label>
                 <div class="muted text-sm rep-cap" data-i="${i}">${capTxt} · Total: <strong>${fmtNum(tot)}</strong></div>
                 ${tareas.length > 1 ? `<div><button type="button" class="btn rep-quitar" data-i="${i}">Quitar tarea</button></div>` : ''}
               </div>`;
             }).join('');
             bar.querySelectorAll('.rep-lote').forEach((inp) => inp.addEventListener('input', () => { tareas[Number(inp.dataset.i)].lote = inp.value; refreshAvisos(false); }));
             bar.querySelectorAll('.rep-taller').forEach((sel) => sel.addEventListener('change', () => { tareas[Number(sel.dataset.i)].taller_id = sel.value; refreshAvisos(false); }));
+            bar.querySelectorAll('.rep-centro').forEach((sel) => sel.addEventListener('change', () => { tareas[Number(sel.dataset.i)].centro_trabajo_id = sel.value; refreshAvisos(false); }));
             bar.querySelectorAll('.rep-quitar').forEach((btn) => btn.addEventListener('click', () => { tareas.splice(Number(btn.dataset.i), 1); renderGrid(); }));
           }
           renderSpreadsheetTable(gridHost, {
@@ -248,10 +257,7 @@ export async function renderRequerimientoDetalleView({ id }) {
           // Totales y capacidad por tarea visibles sin re-renderizar (mantiene foco)
           el.querySelectorAll('.rep-cap').forEach((div, i) => {
             if (!tareas[i]) return;
-            const cap = capacidadDe(tareas[i].taller_id);
-            const tot = totalTarea(tareas[i]);
-            const capTxt = !tareas[i].taller_id ? 'Sin taller' : (cap === null ? '<a href="/produccion/seguimiento" data-link>Sin centro cargado</a>' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
-            div.innerHTML = `${capTxt} · Total: <strong>${fmtNum(tot)}</strong>`;
+            div.innerHTML = `${capTxtDe(tareas[i])} · Total: <strong>${fmtNum(totalTarea(tareas[i]))}</strong>`;
           });
         };
 
@@ -267,6 +273,7 @@ export async function renderRequerimientoDetalleView({ id }) {
             .map((t) => ({
               lote_personalizado: String(t.lote || '').trim(),
               ...(t.taller_id ? { taller_id: Number(t.taller_id) } : {}),
+              ...(t.centro_trabajo_id ? { centro_trabajo_id: Number(t.centro_trabajo_id) } : {}),
               lineas: [...t.cells.entries()].filter(([, v]) => Number(v) > 0).map(([producto_id, cantidad]) => ({ producto_id, cantidad: Number(cantidad) })),
             }))
             .filter((t) => t.lineas.length);

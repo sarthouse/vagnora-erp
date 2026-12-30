@@ -8,7 +8,10 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as reqSvc from '../src/modules/mrp/services/requerimientoService.js';
 import { specRequerimiento } from '../src/modules/mrp/print/produccionDeclarativo.js';
-import { backfillCodigoRequerimientos } from '../src/db/migrations.js';
+import { backfillCodigoRequerimientos, backfillCentroTrabajoEtapas } from '../src/db/migrations.js';
+import * as opSvc from '../src/modules/mrp/services/produccionService.js';
+import * as ocSvc from '../src/modules/compras/services/ordenCompraService.js';
+import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const insumoRepo = new BaseRepository({ model: MODELS.requerimiento_insumos });
@@ -182,6 +185,92 @@ test('Curva: taller por defecto y fecha estimada se propagan al generar requerim
     const det = reqSvc.getRequerimientoDetalle(created[0].id);
     assert.equal(Number(det.requerimiento.taller_id), Number(tallerId), 'el taller por defecto llega al requerimiento');
     assert.equal(det.requerimiento.fecha_est, '2027-02-01');
+  });
+});
+
+test('Curva con máximo por lote: trocea conservando total y marca Lote k/N; sin máximo no cambia', async () => {
+  await withIsolatedDb(async () => {
+    const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Troceo', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40', '41'] } });
+    const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
+    const prods = prodSvc.listProductos({ plantilla_id: modPltId });
+    const presupuestoId = new BaseRepository({ model: MODELS.presupuestos }).create({
+      titulo: 'Presupuesto troceo', fecha: '2026-12-01', estado: 'Confirmado',
+    });
+    const lineaRepo = new BaseRepository({ model: MODELS.presupuesto_lineas });
+    // 12 pares en la curva; con máximo 5 → lotes de 5/5/2.
+    lineaRepo.create({ presupuesto_id: presupuestoId, producto_id: prods[0].id, cantidad: 12 });
+
+    const created = reqSvc.createRequerimientosFromCurva({ presupuesto_id: presupuestoId, max_unidades_lote: 5 });
+    assert.equal(created.length, 3);
+    assert.equal(created.reduce((s, c) => s + Number(c.cantidad), 0), 12);
+    assert.deepEqual(created.map((c) => c.cantidad), [5, 5, 2]);
+    for (const [i, c] of created.entries()) {
+      const det = reqSvc.getRequerimientoDetalle(c.id);
+      assert.match(det.requerimiento.observaciones, new RegExp(`Lote ${i + 1}/3$`));
+      assert.equal(Number(c.lote), i + 1);
+      assert.equal(Number(c.lotes_total), 3);
+    }
+  });
+});
+
+test('Compra consolidada entre lotes hermanos: una sola OC y hermanos marcados comprados', async () => {
+  await withIsolatedDb(async () => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Consolidado SA', cuit: '30-76666669-4', es_proveedor: 1 });
+    const insPltRes = prodSvc.createPlantilla({ nombre: 'Cuero consolidado', codigo: 'CUERO-CONS', proveedor_id: provId, se_compra: true, udm: 'unidades', costo: 100 });
+    const insPltId = typeof insPltRes === 'object' ? (insPltRes.id ?? insPltRes.plantilla_id) : insPltRes;
+    const insProd = prodSvc.listProductos({ plantilla_id: insPltId })[0];
+
+    const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Consolidado', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
+    const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
+    const modProd = prodSvc.listProductos({ plantilla_id: modPltId })[0];
+
+    const recId = recetaSvc.createReceta({ plantilla_id: modPltId, nombre: 'Receta consolidada', activa: true });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insProd.id, coeficiente: 2, udm_receta: 'unidades' });
+
+    const presupuestoId = new BaseRepository({ model: MODELS.presupuestos }).create({ titulo: 'Presupuesto consolidado', fecha: '2026-12-01', estado: 'Confirmado' });
+    new BaseRepository({ model: MODELS.presupuesto_lineas }).create({ presupuesto_id: presupuestoId, producto_id: modProd.id, cantidad: 12 });
+
+    const lotes = reqSvc.createRequerimientosFromCurva({ presupuesto_id: presupuestoId, max_unidades_lote: 5 });
+    assert.equal(lotes.length, 3);
+
+    // Al lanzar el primer lote, la OC suma el lote bruto de los 3 (3×5×2=... 10+10+4=24).
+    const ordenId = opSvc.createOrden({
+      plantilla_id: modPltId, receta_id: recId, requerimiento_id: lotes[0].id,
+      fecha_inicio: '2026-12-20',
+      lineas: [{ producto_id: modProd.id, cantidad: 5 }],
+    });
+    assert.ok(ordenId);
+    const ocs = ocSvc.listOrdenesCompra({ proveedor_id: provId }).filter((o) => Number(o.origen_id) === Number(ordenId));
+    assert.equal(ocs.length, 1, 'una sola OC por proveedor');
+    const detOc = ocSvc.getOrdenCompraById(ocs[0].id);
+    assert.equal(Number(detOc.lineas[0].cantidad), 24);
+
+    // Hermanos marcados comprados: al lanzar el segundo lote no duplica.
+    const snapHermanos = insumoRepo.query().whereIn('requerimiento_id', lotes.slice(1).map((l) => l.id)).all();
+    assert.ok(snapHermanos.length > 0);
+    assert.ok(snapHermanos.every((r) => Number(r.comprado) === 1));
+  });
+});
+
+test('Backfill de centro de trabajo: único interno activo se asigna; con dos, queda sin asignar', async () => {
+  await withIsolatedDb(async (_dbName, conn) => {
+    const centroRepo = new BaseRepository({ model: MODELS.centros_trabajo });
+    const centroId = centroRepo.create({ nombre: 'Planta Única', tipo: 'interno', capacidad_unidades_dia: 20, activo: 1 });
+
+    const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Backfill Centro', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
+    const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
+    const recId = recetaSvc.createReceta({ plantilla_id: modPltId, nombre: 'Receta backfill', activa: true });
+    const etapaId = recetaSvc.addRecetaEtapa(recId, { nombre: 'Armado backfill', orden: 1, dias_estimados: 1, costo_unidad: 1 });
+
+    assert.equal(backfillCentroTrabajoEtapas(conn), true);
+    const etapaRepo = new BaseRepository({ model: MODELS.receta_etapas });
+    assert.equal(Number(etapaRepo.findById(etapaId).centro_trabajo_id), Number(centroId));
+
+    // Segundo centro interno: una etapa nueva ya no se asigna a ciegas.
+    centroRepo.create({ nombre: 'Segundo Interno', tipo: 'interno', capacidad_unidades_dia: 5, activo: 1 });
+    const etapaId2 = recetaSvc.addRecetaEtapa(recId, { nombre: 'Otra etapa', orden: 2, dias_estimados: 1, costo_unidad: 1 });
+    backfillCentroTrabajoEtapas(conn);
+    assert.ok(!etapaRepo.findById(etapaId2).centro_trabajo_id, 'con dos internos queda sin asignar');
   });
 });
 

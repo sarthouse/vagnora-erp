@@ -420,7 +420,7 @@ export class RequerimientoService {
   });
 }
 
-  createRequerimientosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones, taller_id = null } = {}) {
+  createRequerimientosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones, taller_id = null, max_unidades_lote = null } = {}) {
   const f = fecha || new Date().toISOString().slice(0, 10);
   const fEst = fecha_est || addDaysISO(f, 40);
   const tallerIdValido = (taller_id !== undefined && taller_id !== null && taller_id !== '') ? _tallerIdValido(taller_id) : null;
@@ -437,20 +437,55 @@ export class RequerimientoService {
     byPlantilla.get(r.plantilla_id).lineas.push({ producto_id: r.producto_id, cantidad: r.cantidad });
   }
 
+  // Partición en lotes chicos (§29): con máximo > 0, cada plantilla se parte
+  // en trozos que no lo superan (secuencial por variante, conservando el
+  // total y el reparto por talle). Sin máximo, comportamiento histórico.
+  const maxLote = Math.max(0, Number(max_unidades_lote) || 0);
+  const trocear = (lineas) => {
+    if (!(maxLote > 0)) return [lineas];
+    const lotes = [];
+    let actual = [];
+    let suma = 0;
+    const cerrar = () => { if (actual.length) lotes.push(actual); actual = []; suma = 0; };
+    for (const l of lineas) {
+      let resto = Number(l.cantidad) || 0;
+      while (resto > 0) {
+        if (suma >= maxLote) cerrar();
+        const toma = Math.min(resto, maxLote - suma);
+        const existente = actual.find((x) => x.producto_id === l.producto_id);
+        if (existente) existente.cantidad = Number((existente.cantidad + toma).toFixed(4));
+        else actual.push({ producto_id: l.producto_id, cantidad: toma });
+        suma += toma;
+        resto -= toma;
+        if (resto > 0) cerrar();
+      }
+    }
+    cerrar();
+    return lotes.length ? lotes : [[]];
+  };
+
   const created = [];
   return requerimientoRepo.transaction(() => {
     for (const grp of byPlantilla.values()) {
-      const res = createRequerimiento({
-        fecha: f,
-        fecha_est: fEst,
-        estado: ESTADOS_REQUERIMIENTO.BORRADOR,
-        plantilla_id: grp.plantilla_id,
-        ...(tallerIdValido ? { taller_id: tallerIdValido } : {}),
-        lineas: grp.lineas,
-        observaciones: observaciones || 'Generado desde Curva',
+      const lotes = trocear(grp.lineas);
+      lotes.forEach((lineasLote, idxLote) => {
+        const esLote = lotes.length > 1;
+        const res = createRequerimiento({
+          fecha: f,
+          fecha_est: fEst,
+          estado: ESTADOS_REQUERIMIENTO.BORRADOR,
+          plantilla_id: grp.plantilla_id,
+          ...(tallerIdValido ? { taller_id: tallerIdValido } : {}),
+          lineas: lineasLote,
+          observaciones: `${observaciones || 'Generado desde Curva'}${esLote ? ` · Lote ${idxLote + 1}/${lotes.length}` : ''}`,
+        });
+        const cant = lineasLote.reduce((s, l) => s + l.cantidad, 0);
+        created.push({
+          id: res.id, requerimiento: res.requerimiento, codigo: res.codigo,
+          plantilla_nombre: grp.plantilla_nombre, cantidad: cant,
+          lote: esLote ? idxLote + 1 : 1, lotes_total: lotes.length,
+        });
       });
-      const cant = grp.lineas.reduce((s, l) => s + l.cantidad, 0);
-      created.push({ id: res.id, requerimiento: res.requerimiento, codigo: res.codigo, plantilla_nombre: grp.plantilla_nombre, cantidad: cant });
     }
     return created;
   });
