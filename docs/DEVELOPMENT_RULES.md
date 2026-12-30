@@ -91,7 +91,9 @@
       filtro sin modelo.
     - **Dialecto e instrumentación:** todo `prepare` de `BaseRepository`/`QueryBuilder` pasa por su `_prepare`,
       que convierte placeholders (`?` → `$n`) y `whereJson` (`json_extract` → `->>`) vía `src/db/dialect.js`
-      según `DB_DRIVER` (`sqlite` default; `pg` todavía no activa la fachada de conexión) y registra la
+      según `DB_DRIVER` (`sqlite` default; `pg` activa la fachada síncrona sobre worker de
+      `src/db/pgFacade.js` — la única dependencia runtime del repo, el driver `pg` pineado a versión exacta,
+      aceptada solo para la migración a PostgreSQL; no sumar otras) y registra la
       ejecución en `src/db/queryStats.js` (conteo por tipo, duración máxima y aviso `Consulta lenta` sobre
       `DB_SLOW_QUERY_MS`, default 200).
 - **Uso de `QueryBuilder.insert/update/delete`**: en servicios de dominio, preferir siempre

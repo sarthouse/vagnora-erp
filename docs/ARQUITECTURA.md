@@ -6,7 +6,7 @@
 
 ## 1. Arquitectura en Capas (Backend)
 
-El servidor HTTP nativo (`server.js`) recibe cada request, aplica cabeceras de seguridad, valida el host (`isAllowedHost`), resuelve la base SQLite desde la cookie firmada `calc_db` y ejecuta el pipeline completo dentro de un contexto `AsyncLocalStorage` (`runWithDatabase`).
+El servidor HTTP nativo (`server.js`) recibe cada request, aplica cabeceras de seguridad, valida el host (`isAllowedHost`), resuelve la base activa desde la cookie firmada `calc_db` (archivo `.sqlite` o base Postgres `PG_DB_PREFIX + nombre`, según `DB_DRIVER`) y ejecuta el pipeline completo dentro de un contexto `AsyncLocalStorage` (`runWithDatabase`).
 
 ```mermaid
 flowchart TD
@@ -30,7 +30,7 @@ flowchart TD
 | `src/config/env.js` | Carga `.env` y expone `ENV` |
 | `src/middlewares/security.js` | Cabeceras de seguridad HTTP, resolución de IP y rate limiting |
 | `src/core/` | `BaseRepository.js` (CRUD tipado, auditoría, `SAVEPOINT`), `QueryBuilder.js` (SQL parametrizado con whitelisting), `schemaBuilder.js` (DDL desde `MODELS`), `stateMachine.js`, `eventBus.js`, `moduleRegistry.js`, `logger.js` y `print/` (`BasePrintDocument`, `pdfBuilder`, `PdfTheme`) |
-| `src/db/` | `models.js` (agregador de `src/modules/*/models.js`), `schema.js` + `migrations.js` (migración idempotente al abrir base), `seed.js` (`seedBase` vs `seedDemo`), `connection.js` (pool por archivo + `AsyncLocalStorage`, aislado en `os.tmpdir()` en tests) |
+| `src/db/` | `models.js` (agregador de `src/modules/*/models.js`), `schema.js` + `migrations.js` (migración idempotente al abrir base), `seed.js` (`seedBase` vs `seedDemo`), `connection.js` (pool por archivo o fachada PG sobre worker + `AsyncLocalStorage`, aislado en `os.tmpdir()` en tests); con `DB_DRIVER=pg` la misma capa repo corre sobre `pgFacade.js`/`pgWorker.mjs` (una base PG por cliente) sin cambiar los call sites |
 | `src/routes/` | `api.js` (pipeline HTTP, gate de módulos activos, REST API `/api/v1/*` con API Keys y booleanos nativos) y `http.js` (`json`, `parseBody`, `parsePaginationParams`, `serializeApiBooleans`, `handlePdfPrint`) |
 | `src/modules/` | Arquitectura **Monolito Modular Vertical**: cada dominio (`base`, `contactos`, `inventario`, `tesoreria`, `contabilidad`, `compras`, `ventas`, `mrp`, `afip`, `rrhh`, `pos`, `crm`, `etiquetas`, `proyectos`, `woocommerce`, `mercadolibre`, `mercadopago`, etc.) agrupa `models.js`, `services/`, `routes/`, `print/` e `index.js`, orquestados por `manifests.js`, `ModuleRegistry` (DAG 18 módulos), `routeRegistry.js` y `domainEvents.js` |
 

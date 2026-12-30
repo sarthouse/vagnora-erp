@@ -19,9 +19,9 @@
 
 ## ¿Qué es Vagnora ERP?
 
-ERP/MES para PyMEs argentinas, pensado para correr **en tu oficina o red local** (sin nube obligatoria ni licencias por usuario): producción por etapas (MRP/MES), stock por movimientos con partida doble, POS, ventas/compras, contabilidad automática, sueldos LCT y facturación electrónica ante ARCA (ex AFIP), con **multi-empresa** (aislamiento por `empresa_id` dentro de una base y múltiples bases `.sqlite` por sesión).
+ERP/MES para PyMEs argentinas, pensado para correr **en tu oficina o red local** (sin nube obligatoria ni licencias por usuario): producción por etapas (MRP/MES), stock por movimientos con partida doble, POS, ventas/compras, contabilidad automática, sueldos LCT y facturación electrónica ante ARCA (ex AFIP), con **multi-empresa** (aislamiento por `empresa_id` dentro de una base y múltiples bases por sesión: archivos `.sqlite` o bases Postgres).
 
-- **Node.js puro, cero dependencias npm**: backend `node:http` + SQLite nativo (`node:sqlite`, WAL); frontend SPA en JS modular sin paso de compilación.
+- **Node.js puro, casi sin dependencias**: backend `node:http` + SQLite nativo (`node:sqlite`, WAL) por defecto, con driver PostgreSQL opcional (`DB_DRIVER=pg`, única dependencia npm: `pg`); frontend SPA en JS modular sin paso de compilación.
 - **Credenciales cifradas en reposo** (`cryptoVault`): correo, canales CRM, Slack, WooCommerce, Mercado Libre, Mercado Pago y clave privada AFIP. Todo se muestra enmascarado y los valores legados en claro se re-cifran al guardar.
 
 ## Arquitectura en un vistazo
@@ -59,7 +59,7 @@ ERP/MES para PyMEs argentinas, pensado para correr **en tu oficina o red local**
 
 ## Inicio rápido y comandos
 
-**Requisitos:** Node.js 22.5+ o 24 LTS (usa `node:sqlite` nativo). **Sin dependencias npm**: no hay `npm install` que correr.
+**Requisitos:** Node.js 22.5+ o 24 LTS (usa `node:sqlite` nativo; Postgres 17 co-ubicado solo si se activa `DB_DRIVER=pg`). **Dependencias npm:** solo `pg` (driver PostgreSQL, se instala con `npm install`).
 
 **Primeros 5 minutos (demo local):**
 
