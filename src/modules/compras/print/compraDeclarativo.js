@@ -117,6 +117,7 @@ export function specCompra(detalle = {}, emp = {}) {
       subLetra: fiscal.subLetra,
       titulo: 'COMPROBANTE DE COMPRA',
       numero: doc.numero || '',
+      sinPuntoDeVenta: doc.caracter === 'interno',
       fecha: doc.fecha,
     },
     contraparte: {
@@ -193,6 +194,7 @@ export function specOrdenCompra(detalle = {}, emp = {}) {
       subLetra: 'DOCUMENTO NO VÁLIDO COMO FACTURA',
       titulo: 'ORDEN DE COMPRA',
       numero: doc.numero || '',
+      sinPuntoDeVenta: true,
       fecha: doc.fecha,
     },
     contraparte: {

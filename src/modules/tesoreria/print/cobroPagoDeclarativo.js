@@ -96,6 +96,7 @@ function specDesdeDetalle({ doc = {}, lineas = [], retenciones = [], esPago, est
       subLetra: 'DOCUMENTO NO VÁLIDO COMO FACTURA',
       titulo: esPagoBool ? 'ORDEN DE PAGO' : 'RECIBO DE COBRO',
       numero: doc.numero || '',
+      sinPuntoDeVenta: true,
       fecha: doc.fecha,
       extraRightLines,
     },

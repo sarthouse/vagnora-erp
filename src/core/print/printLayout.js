@@ -166,7 +166,7 @@ export function drawFiscalSheetHeader(doc, {
   let ry = headerTop + 3;
   doc.text(titulo, rightX, ry, { size: isA5 ? 10 : 12, bold: true, color: theme.borderCol });
   ry += isA5 ? 5.2 : 6.2;
-  ry = doc.textBlock(`Punto de Venta: ${ptoVta}    ${nroLabel}: ${cbteNro}`, rightX, ry, rightMaxW, { size: baseSz, bold: true, lineHeight: 1.2 });
+  ry = doc.textBlock(ptoVta ? `Punto de Venta: ${ptoVta}    ${nroLabel}: ${cbteNro}` : String(cbteNro || '-'), rightX, ry, rightMaxW, { size: baseSz, bold: true, lineHeight: 1.2 });
   ry = doc.textBlock(`Fecha de Emisión: ${fmtDateAr(fecha) || '-'}`, rightX, ry + 0.4, rightMaxW, { size: baseSz, lineHeight: 1.2 });
   for (const line of extraRightLines) {
     if (line) ry = doc.textBlock(line, rightX, ry + 0.4, rightMaxW, { size: baseSz - 0.5, color: theme.mutedCol, lineHeight: 1.2 });
@@ -202,7 +202,7 @@ export function drawTicketHeader(doc, { wMm, m, copyLabel, titulo, letra, codAfi
   y += 2.4;
   doc.text(`${titulo} [${letra}] (${codAfip})`, cx, y, { size: sz + 0.2, bold: true, align: 'center' });
   y += 3.8;
-  doc.text(`PV: ${ptoVta} · N°: ${cbteNro}`, cx, y, { size: sz, bold: true, align: 'center' });
+  doc.text(ptoVta ? `PV: ${ptoVta} · N°: ${cbteNro}` : String(cbteNro || '-'), cx, y, { size: sz, bold: true, align: 'center' });
   y += 3.5;
   doc.text(`Fecha: ${fmtDateAr(fecha) || '-'}`, cx, y, { size: sz - 0.3, align: 'center' });
   y += 3.5;
