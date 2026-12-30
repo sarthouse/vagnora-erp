@@ -1,5 +1,9 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { getCurrentDbName, getDbPath, getConnection } from '../../../db.js';
+import { ENV } from '../../../config/env.js';
+import { exportarDumpPg } from '../../../db/pgDump.js';
 import * as authSvc from '../services/authService.js';
 import * as dbMgrSvc from '../services/dbManagerService.js';
 import { defaultDemoSandboxService } from '../services/demoSandboxService.js';
@@ -44,7 +48,7 @@ router
   .post('/api/databases/select', ({ req, res, body }) => {
     if (!requireMaster(req, res, body.master_key)) return;
     const target = String(body.name || '').trim();
-    if (!fs.existsSync(getDbPath(target))) { json(res, 404, { error: `La base "${target}" no existe` }); return; }
+    if (!dbMgrSvc.databaseExists(target)) { json(res, 404, { error: `La base "${target}" no existe` }); return; }
     const signedDb = authSvc.signValue(target);
     res.setHeader('Set-Cookie', [
       `calc_db=${encodeURIComponent(signedDb)}; ${cookieFlags(2592000, req)}`,
@@ -58,10 +62,27 @@ router
   })
   .get('/api/databases/:name/backup', ({ req, res, params }) => {
     if (!requireMaster(req, res)) return;
-    const dbPath = getDbPath(params.name);
-    if (!fs.existsSync(dbPath)) { json(res, 404, { error: 'Base no encontrada' }); return; }
-    try { getConnection(params.name).exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* ignore */ }
+    if (!dbMgrSvc.databaseExists(params.name)) { json(res, 404, { error: 'Base no encontrada' }); return; }
     const stamp = new Date().toISOString().slice(0, 10);
+    if (ENV.DB_DRIVER === 'pg') {
+      // PG: descarga el dump SQL (restaurable con psql/pg_restore en un Postgres local).
+      const tmpDump = path.join(os.tmpdir(), `vgn-dl-${params.name}-${Date.now()}.sql`);
+      try {
+        exportarDumpPg(params.name, tmpDump);
+      } catch (err) {
+        return json(res, 500, { error: `No se pudo generar el dump: ${err.message}` });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/sql',
+        'Content-Disposition': `attachment; filename="${params.name}-backup-${stamp}.sql"`,
+      });
+      const stream = fs.createReadStream(tmpDump);
+      stream.on('close', () => { try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ } });
+      stream.pipe(res);
+      return;
+    }
+    const dbPath = getDbPath(params.name);
+    try { getConnection(params.name).exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* ignore */ }
     res.writeHead(200, {
       'Content-Type': 'application/x-sqlite3',
       'Content-Disposition': `attachment; filename="${params.name}-backup-${stamp}.sqlite"`,

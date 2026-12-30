@@ -1,9 +1,19 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ENV } from '../../../config/env.js';
-import { DB_DIR, getConnection, getCurrentDbName, closeConnection, isValidDbName, getDbPath } from '../../../db.js';
+import { DB_DIR, getConnection, getCurrentDbName, closeConnection, isValidDbName, getDbPath, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg } from '../../../db.js';
+import { exportarDumpPg, importarDumpPg } from '../../../db/pgDump.js';
 import { UPLOADS_DIR } from './metaService.js';
+
+const esPg = () => ENV.DB_DRIVER === 'pg';
+
+/** Existencia driver-aware (archivo .sqlite o base PG, según DB_DRIVER). */
+export function databaseExists(name) {
+  if (!isValidDbName(name)) return false;
+  return esPg() ? existeBasePg(name) : fs.existsSync(getDbPath(name));
+}
 
 export function verifyMasterKey(inputKey) {
   const expected = String(ENV.DB_MASTER_KEY || '');
@@ -16,6 +26,16 @@ export function verifyMasterKey(inputKey) {
 }
 
 export function listDatabases() {
+  if (esPg()) {
+    const current = getCurrentDbName();
+    return listarBasesPg().map((b) => ({
+      name: b.name,
+      sizeBytes: b.sizeBytes,
+      updatedAt: null,
+      isActive: b.name === current,
+      isDefault: b.name === ENV.DEFAULT_DB,
+    }));
+  }
   fs.mkdirSync(DB_DIR, { recursive: true });
   const current = getCurrentDbName();
   const files = fs.readdirSync(DB_DIR)
@@ -46,10 +66,10 @@ export function createDatabase(name) {
   if (!isValidDbName(clean)) {
     throw new Error('Nombre inválido. Usá entre 1 y 40 caracteres (letras, números, "-" o "_").');
   }
-  const targetPath = getDbPath(clean);
-  if (fs.existsSync(targetPath)) {
+  if (databaseExists(clean)) {
     throw new Error(`La base de datos "${clean}" ya existe.`);
   }
+  if (esPg()) crearBasePg(clean);
   getConnection(clean);
   return { name: clean };
 }
@@ -62,15 +82,30 @@ export function duplicateDatabase(sourceName, targetName) {
   }
   const srcPath = getDbPath(src);
   const dstPath = getDbPath(dst);
-  if (!fs.existsSync(srcPath)) throw new Error(`La base origen "${src}" no existe.`);
-  if (fs.existsSync(dstPath)) throw new Error(`La base destino "${dst}" ya existe.`);
+  if (!databaseExists(src)) throw new Error(`La base origen "${src}" no existe.`);
+  if (databaseExists(dst)) throw new Error(`La base destino "${dst}" ya existe.`);
 
-  const conn = getConnection(src);
-  try {
-    conn.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-  } catch { /* ignore */ }
-
-  fs.copyFileSync(srcPath, dstPath);
+  if (esPg()) {
+    // PG: dump del origen -> alta del destino -> restore (las secuencias
+    // identity viajan en el dump). Los adjuntos siguen en disco, igual que antes.
+    const tmpDump = path.join(os.tmpdir(), `vgn-dup-${dst}-${Date.now()}.sql`);
+    try {
+      exportarDumpPg(src, tmpDump);
+      crearBasePg(dst);
+      importarDumpPg(dst, tmpDump);
+    } catch (err) {
+      try { borrarBasePg(dst); } catch { /* best effort */ }
+      throw err;
+    } finally {
+      try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
+    }
+  } else {
+    const conn = getConnection(src);
+    try {
+      conn.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch { /* ignore */ }
+    fs.copyFileSync(srcPath, dstPath);
+  }
 
   const srcUploads = path.join(UPLOADS_DIR, src);
   const dstUploads = path.join(UPLOADS_DIR, dst);
@@ -90,15 +125,19 @@ export function deleteDatabase(name) {
     throw new Error('No podés eliminar la base de datos que estás usando en esta sesión. Cambiá a otra primero.');
   }
 
-  const targetPath = getDbPath(clean);
-  if (!fs.existsSync(targetPath)) {
+  if (!databaseExists(clean)) {
     throw new Error(`La base de datos "${clean}" no existe.`);
   }
 
   closeConnection(clean);
-  for (const suffix of ['', '-wal', '-shm']) {
-    const p = `${targetPath}${suffix}`;
-    if (fs.existsSync(p)) fs.unlinkSync(p);
+  if (esPg()) {
+    borrarBasePg(clean);
+  } else {
+    const targetPath = getDbPath(clean);
+    for (const suffix of ['', '-wal', '-shm']) {
+      const p = `${targetPath}${suffix}`;
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    }
   }
   const dbUploads = path.join(UPLOADS_DIR, clean);
   if (fs.existsSync(dbUploads)) {
@@ -127,6 +166,7 @@ export class DbManagerService {
   }
 
   listDatabases() {
+    if (esPg()) return listDatabases();
     this.fs.mkdirSync(this.dbDir, { recursive: true });
     const current = this.getCurrentDbName();
     return this.fs.readdirSync(this.dbDir)

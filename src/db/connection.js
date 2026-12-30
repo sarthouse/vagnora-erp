@@ -77,6 +77,40 @@ function asegurarBasePg(nombrePg) {
   }
 }
 
+/** String de conexión para una base PG cruda (mantenimiento/dump): solo servidor, nunca al cliente. */
+export function pgConnectionString(nombrePg) {
+  return connectionStringPara(nombrePg);
+}
+
+export function existeBasePg(name) {
+  return pgExisteBase(pgDatabaseName(name));
+}
+
+export function crearBasePg(name) {
+  asegurarBasePg(pgDatabaseName(name));
+}
+
+/** Borra la base PG de la app (con FORCE: corta conexiones abiertas de esa base). */
+export function borrarBasePg(name) {
+  const nombrePg = pgDatabaseName(name);
+  conexionMantenimiento().exec(`DROP DATABASE IF EXISTS "${nombrePg}" WITH (FORCE)`);
+}
+
+/** Bases de la app en el servidor: [{ name (sin prefijo), pgName, sizeBytes }]. */
+export function listarBasesPg() {
+  const filas = conexionMantenimiento().prepare(
+    'SELECT datname AS nombre, pg_database_size(datname) AS tamano FROM pg_database',
+  ).all();
+  return filas
+    .filter((f) => String(f.nombre).startsWith(ENV.PG_DB_PREFIX))
+    .map((f) => ({
+      name: String(f.nombre).slice(ENV.PG_DB_PREFIX.length),
+      pgName: String(f.nombre),
+      sizeBytes: Number(f.tamano || 0),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function existeBaseDeApp(name) {
   if (ENV.DB_DRIVER === 'pg') {
     try { return pgExisteBase(pgDatabaseName(name)); } catch { return false; }

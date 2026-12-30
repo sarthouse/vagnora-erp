@@ -6,7 +6,9 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { ENV } from '../../../config/env.js';
-import { DB_DIR, getDbPath, getCurrentDbName, getConnection, closeConnection, isValidDbName } from '../../../db.js';
+import { DB_DIR, getDbPath, getCurrentDbName, getConnection, closeConnection, isValidDbName, pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg } from '../../../db.js';
+import { PgConnection } from '../../../db/pgFacade.js';
+import { importarDumpPg } from '../../../db/pgDump.js';
 import { extraerEntradasZip } from '../../../core/xlsxEngine.js';
 import { esBackupCifrado, descifrarBufferBackup } from '../../../core/backupCrypto.js';
 import { getEmpresaConfig } from './configService.js';
@@ -180,9 +182,58 @@ export class BackupRestoreService {
     return { entradas, cifrado, buffer };
   }
 
+  /** Conteos de tablas clave sobre una base PG cruda (verificación de dumps/drills). */
+  _conteosPg(nombreApp) {
+    const conn = new PgConnection(pgConnectionString(pgDatabaseName(nombreApp)));
+    try {
+      const conteos = {};
+      for (const t of TABLAS_CLAVE) {
+        try { conteos[t] = Number(conn.prepare('SELECT count(*) AS n FROM ' + t).get().n); }
+        catch { conteos[t] = null; }
+      }
+      return conteos;
+    } finally {
+      conn.close();
+    }
+  }
+
+  /** Ensayo PG: restaura el dump en una base efímera, cuenta tablas clave y la borra. */
+  _verificarDumpPg(entradas, { cifrado, buffer, inicio }) {
+    const nombresEntradas = this._nombresDe(entradas);
+    const nombreDump = nombresEntradas.find((n) => n.endsWith('.sql') || n.endsWith('.dump'));
+    if (!nombreDump) {
+      if (nombresEntradas.some((n) => n.endsWith('.sqlite'))) {
+        throw new Error('El respaldo es SQLite y esta instancia corre PostgreSQL: convertilo con la migración de datos (Fase 2) antes de restaurarlo.');
+      }
+      throw new Error('El respaldo no contiene un dump SQL.');
+    }
+    const tmpDir = fs.mkdtempSync(path.join(this.tmpDirFn(), 'vgn-restore-pg-'));
+    const tempApp = `drillverify-${process.pid.toString(36)}${Date.now().toString(36).slice(-6)}`;
+    try {
+      const rutaTmp = path.join(tmpDir, 'verificacion.sql');
+      fs.writeFileSync(rutaTmp, this._entradaDe(entradas, nombreDump));
+      crearBasePg(tempApp);
+      importarDumpPg(tempApp, rutaTmp);
+      const conteos = this._conteosPg(tempApp);
+      const ok = TABLAS_CLAVE.every((t) => conteos[t] != null);
+      return {
+        ok,
+        integrity: ok ? 'ok' : 'error',
+        tablas: conteos,
+        bytes: buffer.length,
+        cifrado,
+        duracion_ms: Date.now() - inicio,
+      };
+    } finally {
+      try { borrarBasePg(tempApp); } catch { /* best effort */ }
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+  }
+
   verificarDesdeBuffer(bufferEntrada) {
     const inicio = Date.now();
     const { entradas, cifrado, buffer } = this._descomprimirBuffer(bufferEntrada);
+    if (ENV.DB_DRIVER === 'pg') return this._verificarDumpPg(entradas, { cifrado, buffer, inicio });
     const obtenerEntrada = (nombre) => this._entradaDe(entradas, nombre);
     const nombresEntradas = this._nombresDe(entradas);
     const nombreSqlite = nombresEntradas.find((n) => n.endsWith('.sqlite'));
@@ -254,26 +305,31 @@ export class BackupRestoreService {
 
   _borrarBaseDestino(destino) {
     try { closeConnection(destino); } catch { /* ya cerrada */ }
-    const ruta = getDbPath(destino);
-    for (const sufijo of ['', '-wal', '-shm']) {
-      try { fs.rmSync(`${ruta}${sufijo}`, { force: true }); } catch { /* best effort */ }
+    if (ENV.DB_DRIVER === 'pg') {
+      try { borrarBasePg(destino); } catch { /* best effort */ }
+    } else {
+      const ruta = getDbPath(destino);
+      for (const sufijo of ['', '-wal', '-shm']) {
+        try { fs.rmSync(`${ruta}${sufijo}`, { force: true }); } catch { /* best effort */ }
+      }
     }
     try { fs.rmSync(path.join(UPLOADS_DIR, destino), { recursive: true, force: true }); } catch { /* best effort */ }
   }
 
   _nombreDestinoLibre(nombreDeseado) {
+    const existe = (n) => (ENV.DB_DRIVER === 'pg' ? existeBasePg(n) : fs.existsSync(getDbPath(n)));
     const deseado = String(nombreDeseado || '').trim();
     if (deseado) {
       if (!isValidDbName(deseado)) throw new Error('Nombre de base destino inválido (1-40 caracteres: letras, números, "-" o "_").');
-      if (fs.existsSync(getDbPath(deseado))) throw new Error(`Ya existe una base llamada "${deseado}". Elegí otro nombre.`);
+      if (existe(deseado)) throw new Error(`Ya existe una base llamada "${deseado}". Elegí otro nombre.`);
       return deseado;
     }
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const base = `restaurada-${stamp}`;
-    if (!fs.existsSync(getDbPath(base))) return base;
+    if (!existe(base)) return base;
     for (let i = 2; i <= 99; i += 1) {
       const candidato = `${base}-${i}`;
-      if (candidato.length <= 40 && !fs.existsSync(getDbPath(candidato))) return candidato;
+      if (candidato.length <= 40 && !existe(candidato)) return candidato;
     }
     throw new Error('No se encontró un nombre de base libre para restaurar. Indicá uno en nombre_destino.');
   }
@@ -283,9 +339,61 @@ export class BackupRestoreService {
    * Nunca sobrescribe la base actual; el destino se elige en Bases de datos.
    * Verifica integridad antes de escribir y otra vez tras inicializar schema.
    */
+  /** Escribe las entradas uploads/ del respaldo en la carpeta de la instancia destino. */
+  _restaurarUploads(entradas, nombres, destino) {
+    let uploads = 0;
+    const baseUploads = path.resolve(UPLOADS_DIR, destino);
+    for (const nombre of nombres) {
+      if (!nombre.startsWith('uploads/')) continue;
+      const rel = nombre.slice('uploads/'.length);
+      if (!rel) continue;
+      const destinoArchivo = path.resolve(baseUploads, rel);
+      if (destinoArchivo !== baseUploads && !destinoArchivo.startsWith(`${baseUploads}${path.sep}`)) continue;
+      fs.mkdirSync(path.dirname(destinoArchivo), { recursive: true });
+      fs.writeFileSync(destinoArchivo, this._entradaDe(entradas, nombre));
+      uploads += 1;
+    }
+    return uploads;
+  }
+
+  _restaurarDumpPg(bufferEntrada, verificacion, { nombreDestino = '', origenArchivo = '' } = {}) {
+    const { entradas } = this._descomprimirBuffer(bufferEntrada);
+    const nombres = this._nombresDe(entradas);
+    const nombreDump = nombres.find((n) => n.endsWith('.sql') || n.endsWith('.dump'));
+    const destino = this._nombreDestinoLibre(nombreDestino);
+    const tmpDir = fs.mkdtempSync(path.join(this.tmpDirFn(), 'vgn-restore-pg-'));
+    try {
+      const rutaDump = path.join(tmpDir, 'restore.sql');
+      fs.writeFileSync(rutaDump, this._entradaDe(entradas, nombreDump));
+      crearBasePg(destino);
+      importarDumpPg(destino, rutaDump);
+      const uploads = this._restaurarUploads(entradas, nombres, destino);
+      getConnection(destino);
+      closeConnection(destino);
+      const conteos = this._conteosPg(destino);
+      if (!TABLAS_CLAVE.every((t) => conteos[t] != null)) throw new Error('La base restaurada no pasó la verificación de tablas clave tras inicializar.');
+      return {
+        ok: true,
+        base_destino: destino,
+        base_origen: nombreDump,
+        archivo_origen: origenArchivo || '',
+        tablas: conteos,
+        uploads_restaurados: uploads,
+        bytes: verificacion.bytes,
+        cifrado: verificacion.cifrado,
+      };
+    } catch (err) {
+      this._borrarBaseDestino(destino);
+      throw err;
+    } finally {
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+  }
+
   restaurarDesdeBuffer(bufferEntrada, { nombreDestino = '', origenArchivo = '' } = {}) {
     const verificacion = this.verificarDesdeBuffer(bufferEntrada);
     if (!verificacion.ok) throw new Error('El respaldo no pasó la verificación de integridad; no se restauró nada.');
+    if (ENV.DB_DRIVER === 'pg') return this._restaurarDumpPg(bufferEntrada, verificacion, { nombreDestino, origenArchivo });
     const { entradas } = this._descomprimirBuffer(bufferEntrada);
     const nombres = this._nombresDe(entradas);
     const nombreSqlite = nombres.find((n) => n.endsWith('.sqlite'));
@@ -295,17 +403,7 @@ export class BackupRestoreService {
     try {
       fs.mkdirSync(DB_DIR, { recursive: true });
       fs.writeFileSync(rutaDestino, this._entradaDe(entradas, nombreSqlite));
-      const baseUploads = path.resolve(UPLOADS_DIR, destino);
-      for (const nombre of nombres) {
-        if (!nombre.startsWith('uploads/')) continue;
-        const rel = nombre.slice('uploads/'.length);
-        if (!rel) continue;
-        const destinoArchivo = path.resolve(baseUploads, rel);
-        if (destinoArchivo !== baseUploads && !destinoArchivo.startsWith(`${baseUploads}${path.sep}`)) continue;
-        fs.mkdirSync(path.dirname(destinoArchivo), { recursive: true });
-        fs.writeFileSync(destinoArchivo, this._entradaDe(entradas, nombre));
-        uploads += 1;
-      }
+      uploads = this._restaurarUploads(entradas, nombres, destino);
       // Inicializa/migra el schema a la versión actual y vuelve a verificar.
       getConnection(destino);
       closeConnection(destino);
@@ -436,9 +534,14 @@ export class BackupRestoreService {
     let dbMb = 0;
     let walMb = 0;
     try {
-      const rutaDb = getDbPath(getCurrentDbName());
-      if (fs.existsSync(rutaDb)) dbMb = fs.statSync(rutaDb).size / (1024 * 1024);
-      if (fs.existsSync(`${rutaDb}-wal`)) walMb = fs.statSync(`${rutaDb}-wal`).size / (1024 * 1024);
+      if (ENV.DB_DRIVER === 'pg') {
+        const fila = getConnection(getCurrentDbName()).prepare('SELECT pg_database_size(current_database()) AS n').get();
+        dbMb = Number(fila?.n || 0) / (1024 * 1024);
+      } else {
+        const rutaDb = getDbPath(getCurrentDbName());
+        if (fs.existsSync(rutaDb)) dbMb = fs.statSync(rutaDb).size / (1024 * 1024);
+        if (fs.existsSync(`${rutaDb}-wal`)) walMb = fs.statSync(`${rutaDb}-wal`).size / (1024 * 1024);
+      }
     } catch { /* sin tamaño legible: 0 */ }
 
     const cfg = (() => { try { return this.empresaConfigFn?.() || {}; } catch { return {}; } })();

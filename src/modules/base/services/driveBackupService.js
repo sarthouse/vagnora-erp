@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { exportarDumpPg } from '../../../db/pgDump.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ENV } from '../../../config/env.js';
@@ -258,8 +260,20 @@ export class DriveBackupService {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const archivoNombre = `${dbName}-backup-${stamp}.zip`;
     try {
-      try { getConnection(dbName).exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* mismo patrón que dbRoutes */ }
-      const entries = [[`${dbName}.sqlite`, fs.readFileSync(getDbPath(dbName))]];
+      let entries;
+      if (ENV.DB_DRIVER === 'pg') {
+        // PG: dump SQL consistente adentro del mismo ZIP (cifrado/retención sin cambios).
+        const tmpDump = path.join(os.tmpdir(), `vgn-backup-${dbName}-${Date.now()}.sql`);
+        try {
+          exportarDumpPg(dbName, tmpDump);
+          entries = [[`${dbName}.sql`, fs.readFileSync(tmpDump)]];
+        } finally {
+          try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
+        }
+      } else {
+        try { getConnection(dbName).exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* mismo patrón que dbRoutes */ }
+        entries = [[`${dbName}.sqlite`, fs.readFileSync(getDbPath(dbName))]];
+      }
       entries.push(...this._archivosDeUploads(dbName));
       const buffer = writeZipBuffer(entries, { comprimir: true });
       const dir = this._dirDeBackups(dbName);

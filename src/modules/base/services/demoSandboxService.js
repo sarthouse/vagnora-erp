@@ -1,8 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ENV } from '../../../config/env.js';
-import { DB_DIR, getDbPath, getConnection, closeConnection, initDb } from '../../../db.js';
+import { DB_DIR, getDbPath, getConnection, closeConnection, initDb, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg } from '../../../db.js';
+import { exportarDumpPg, importarDumpPg } from '../../../db/pgDump.js';
 
 const DEMO_PREFIX = 'demo_s_';
 
@@ -16,7 +18,25 @@ export class DemoSandboxService {
     return typeof name === 'string' && /^demo_s_[a-f0-9]{10,24}$/.test(name);
   }
 
+  _esPg() {
+    return this.env.DB_DRIVER === 'pg';
+  }
+
+  _existeDemo(name) {
+    return this._esPg() ? existeBasePg(name) : fs.existsSync(getDbPath(name));
+  }
+
   listSessionDemos() {
+    if (this._esPg()) {
+      // PG no tiene mtime de archivo: la sesión lleva su timestamp en el nombre.
+      return listarBasesPg()
+        .filter((b) => this.isDemoDbName(b.name))
+        .map((b) => ({
+          name: b.name,
+          mtimeMs: parseInt(b.name.slice(DEMO_PREFIX.length, DEMO_PREFIX.length + 11), 16) || 0,
+        }))
+        .sort((a, b) => a.mtimeMs - b.mtimeMs);
+    }
     fs.mkdirSync(this.dbDir, { recursive: true });
     return fs.readdirSync(this.dbDir)
       .filter(f => f.startsWith(DEMO_PREFIX) && f.endsWith('.sqlite'))
@@ -51,6 +71,10 @@ export class DemoSandboxService {
 
   _removeDbFiles(dbName) {
     try { closeConnection(dbName); } catch { /* ignore */ }
+    if (this._esPg()) {
+      try { borrarBasePg(dbName); } catch { /* ignore transient lock */ }
+      return;
+    }
     for (const ext of ['', '-wal', '-shm']) {
       const target = `${getDbPath(dbName)}${ext}`;
       try {
@@ -68,9 +92,11 @@ export class DemoSandboxService {
 
     this.cleanupExpiredDemos();
 
-    if (!reset && this.isDemoDbName(existingDb) && fs.existsSync(getDbPath(existingDb))) {
-      const now = new Date();
-      try { fs.utimesSync(getDbPath(existingDb), now, now); } catch { /* ignore */ }
+    if (!reset && this.isDemoDbName(existingDb) && this._existeDemo(existingDb)) {
+      if (!this._esPg()) {
+        const now = new Date();
+        try { fs.utimesSync(getDbPath(existingDb), now, now); } catch { /* ignore */ }
+      }
       return {
         dbName: existingDb,
         reused: true,
@@ -85,6 +111,29 @@ export class DemoSandboxService {
       if (oldest) this._removeDbFiles(oldest.name);
     }
 
+    // El id lleva el timestamp (hex) adelante: en PG no hay mtime de archivo
+    // y el vencimiento se lee del nombre.
+    const sessionId = `${Date.now().toString(16)}${crypto.randomBytes(4).toString('hex')}`;
+    const dbName = `${DEMO_PREFIX}${sessionId}`;
+
+    if (this._esPg()) {
+      getConnection('demo');
+      closeConnection('demo');
+      const tmpDump = path.join(os.tmpdir(), `vgn-demo-${sessionId}.sql`);
+      try {
+        exportarDumpPg('demo', tmpDump);
+        crearBasePg(dbName);
+        importarDumpPg(dbName, tmpDump);
+      } finally {
+        try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
+      }
+      return {
+        dbName,
+        reused: false,
+        ttlHours: this.env.DEMO_TTL_HOURS,
+      };
+    }
+
     const templatePath = getDbPath('demo');
     if (!fs.existsSync(templatePath)) {
       initDb('demo');
@@ -96,8 +145,6 @@ export class DemoSandboxService {
       } catch { /* ignore if not open */ }
     }
 
-    const sessionId = crypto.randomBytes(6).toString('hex');
-    const dbName = `${DEMO_PREFIX}${sessionId}`;
     const targetPath = getDbPath(dbName);
     fs.copyFileSync(templatePath, targetPath);
     const now = new Date();

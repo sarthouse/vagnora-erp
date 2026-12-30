@@ -1,4 +1,4 @@
-import { db, DB_PATH, DB_DIR, registerDbInitializer, getConnection, getCurrentDbName, hasActiveDatabase, resolveRequestDatabase, runWithDatabase, closeConnection, closeAllConnections, isValidDbName, getDbPath } from './db/connection.js';
+import { db, DB_PATH, DB_DIR, registerDbInitializer, getConnection, getCurrentDbName, hasActiveDatabase, resolveRequestDatabase, runWithDatabase, closeConnection, closeAllConnections, isValidDbName, getDbPath, pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg } from './db/connection.js';
 import { applySchema } from './db/schema.js';
 import { runSeeds } from './db/seed.js';
 import { consolidarSecuenciasCanonicas, verificarGateRespaldo } from './db/migrations.js';
@@ -20,7 +20,7 @@ function initializeConnection(conn) {
 
 registerDbInitializer(initializeConnection);
 
-export { db, DB_PATH, DB_DIR, getConnection, getCurrentDbName, hasActiveDatabase, resolveRequestDatabase, runWithDatabase, closeConnection, closeAllConnections, isValidDbName, getDbPath };
+export { db, DB_PATH, DB_DIR, getConnection, getCurrentDbName, hasActiveDatabase, resolveRequestDatabase, runWithDatabase, closeConnection, closeAllConnections, isValidDbName, getDbPath, pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg };
 
 export function initDb(name) {
   return getConnection(name || getCurrentDbName());
