@@ -20,7 +20,7 @@
 | 9 | Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
 | 10 | Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
 | 11 | Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
-| 12 | Confianza verificable: fases restantes (cupo progresivo; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas; el módulo fiduciario sigue apagado por defecto |
+| 12 | Confianza verificable: fases restantes (cupo progresivo; firma del taller con passkey desde el portal; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas y sellos de empresa + firma passkey de usuarios ERP ya implementados; el módulo fiduciario sigue apagado por defecto |
 | 13 | Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
 | 14 | Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
 | 15 | WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, inversión publicitaria) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
@@ -195,6 +195,20 @@ Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral po
 
 - **Cupo operativo por taller**: según el scoring ya calculado, cada taller tiene un máximo de trabajo simultáneo (unidades en etapas no recepcionadas). Asignar por encima avisa (no bloquea) en la orden.
 - **Declaración con ubicación**: capturar lat/lng en la declaración del taller y alertar distancias imposibles entre recepciones simultáneas (mismo contacto, dos lugares lejos en minutos).
+
+### Fase 2c — Firma del taller con su propia llave (passkey desde el portal)
+
+- **Contexto**: los sellos ya llevan firma Ed25519 de la empresa y, para usuarios del ERP, firma con su passkey WebAuthn (el desafío es el hash del payload; el sello guarda la assertion cruda verificable). El taller externo todavía no puede firmar así: no tiene usuario y las credenciales WebAuthn hoy cuelgan de `usuario_credenciales_webauthn.usuario_id`.
+- **Credenciales por contacto**: extender el registro de credenciales para aceptar un firmante que sea un contacto taller sin usuario (contacto vinculado, UV obligatoria al registrar), reutilizando el mismo servicio de verificación (CBOR + `node:crypto`, sin dependencias nuevas).
+- **Alta desde el portal E-OP**: el taller registra su llave desde su link de portal autenticado por token (el mismo canal que ya usa para declaraciones y acuses), sin pasar por un usuario del ERP.
+- **Contrafirma**: al sellar una comunicación o asumir un hito, el portal ofrece «Firmar con tu llave»: la assertion se verifica contra la credencial del contacto y el sello guarda `firmante_tipo = taller`, `firmante_id` = contacto, credencial y assertion cruda, además del sello de empresa Ed25519 existente.
+- **Revocación**: revocar la credencial impide firmas nuevas; los sellos ya firmados siguen verificando criptográficamente, pero la verificación exhibe el estado de la credencial usada (la revocación de certificados completa es la Fase 3).
+- **Alcance legal honesto**: esto es firma electrónica con posesión de llave (buen valor probatorio en el flujo E-OP), no firma digital certificada Ley 25.506; sin WebAuthn disponible en el navegador, el portal cae al acuse actual sin firma, sin bloquear.
+
+### Criterio de aceptación (Fase 2c)
+
+- Un taller sin usuario ERP registra su passkey desde el portal y contrafirma una comunicación: la verificación del sello muestra ambas firmas válidas (empresa y taller) y detecta la manipulación posterior del documento.
+- Una assertion de otro taller, o de una credencial revocada, se rechaza al firmar; sin registrar llave, el flujo actual (acuse simple) sigue funcionando.
 
 ### Fase 3 — Solo con contraparte real (módulo activo + ente liquidador)
 
