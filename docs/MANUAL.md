@@ -33,6 +33,10 @@ Registro de comprobantes de venta, presupuestos y notas de crédito o débito, c
 - **Nueva venta** abre el documento: elegí cliente, tipo de comprobante y cargá las líneas. El precio sale de la lista del cliente cuando corresponde.
 - Guardá en borrador para revisar, o confirmá para que impacte en stock y en la cuenta corriente.
 - Desde la ficha se cobra el saldo, se imprime el PDF y se anula o se emite la nota de crédito asociada.
+- **Facturar una venta interna**: desde la ficha, desde el botón de la fila en el listado o tildando varias y usando **Facturar seleccionadas**, se emite la factura fiscal con CAE sin duplicar stock, asiento ni cobro (quedan los de la venta interna). Al facturar elegís la fecha de emisión: la de hoy, la fecha original de cada venta interna o una fecha para todas; esa fecha es la que se emite ante ARCA. ARCA solo acepta retroactividad de hasta 5 días corridos en productos y 10 en servicios: fuera de esa ventana el sistema avisa y bloquea antes de pedir el CAE.
+- **Si se corta la respuesta de ARCA**: al solicitar el CAE el sistema consulta el comprobante en ARCA y recupera el código si se había autorizado; también podés reconciliar a mano con **Recuperar CAE de ARCA** en la ficha.
+- **Exportación**: los comprobantes tipo E se autorizan por WSFEX. En la ficha cargás concepto ARCA (productos/servicios con sus fechas), fecha de pago para servicios, y para bienes permiso de embarque, destino e Incoterm.
+- **Contingencia CAEA**: con la característica «Contingencia CAEA» activada y un punto de venta marcado como CAEA, podés solicitar el código anticipado del período (Fiscal) y emitir **con CAEA** desde la ficha cuando ARCA no responde; al cerrar el período se informan los comprobantes emitidos o el sin movimiento.
 - El buscador filtra por número, cliente y observaciones; el filtro de estado y el rango de fechas viven en la misma barra.
 
 ## Punto de venta (POS)

@@ -68,6 +68,44 @@ test('Nota de crédito interna: rechaza la conversión genérica', async () => {
   assert.equal(created.length, 0);
 });
 
+test('Fecha de emisión: hoy por defecto, original de la venta o elegida', async () => {
+  const hoy = new Date().toISOString().slice(0, 10);
+  const haceDias = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+  const fOrig = haceDias(2);
+  const fElegida = haceDias(1);
+  const deflt = makeSvc({ ventaExtra: { fecha: fOrig } });
+  await deflt.svc.facturarVentaInterna(20);
+  assert.equal(deflt.created[0].fecha, hoy, 'sin modo usa la fecha del día');
+
+  const orig = makeSvc({ ventaExtra: { fecha: fOrig } });
+  await orig.svc.facturarVentaInterna(20, null, { modo_fecha: 'original' });
+  assert.equal(orig.created[0].fecha, fOrig, 'modo original usa la fecha de la venta interna');
+
+  const eleg = makeSvc({ ventaExtra: { fecha: fOrig } });
+  await eleg.svc.facturarVentaInterna(20, null, { modo_fecha: 'elegida', fecha: fElegida });
+  assert.equal(eleg.created[0].fecha, fElegida, 'modo elegida usa la fecha indicada');
+
+  const ticket = makeSvc({ ventaExtra: { fecha: fOrig } });
+  await ticket.svc.facturarTicket(20, null, { modo_fecha: 'original' });
+  assert.equal(ticket.created[0].fecha, fOrig, 'el ticket también respeta la fecha original');
+});
+
+test('Fecha original fuera de ventana ARCA: bloquea sin crear la fiscal', async () => {
+  const vieja = makeSvc({ ventaExtra: { fecha: '2026-01-15' } });
+  await assert.rejects(() => vieja.svc.facturarVentaInterna(20, null, { modo_fecha: 'original' }), /ventana de ARCA|5 días/);
+  assert.equal(vieja.created.length, 0);
+});
+
+test('Fecha elegida inválida o futura: rechaza sin crear nada', async () => {
+  const futura = makeSvc();
+  await assert.rejects(() => futura.svc.facturarVentaInterna(20, null, { modo_fecha: 'elegida', fecha: '2099-01-01' }), /futura/);
+  assert.equal(futura.created.length, 0);
+
+  const invalida = makeSvc();
+  await assert.rejects(() => invalida.svc.facturarVentaInterna(20, null, { modo_fecha: 'elegida', fecha: '2026-02-30' }), /no es válida/);
+  assert.equal(invalida.created.length, 0);
+});
+
 test('Venta interna con AFIP caído: descarta la fiscal y el origen queda intacto', async () => {
   const { svc, ventas, deleted } = makeSvc({ emitir: async () => { throw new Error('AFIP caído'); } });
   await assert.rejects(() => svc.facturarVentaInterna(20), /AFIP caído/);

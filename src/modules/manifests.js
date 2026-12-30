@@ -359,6 +359,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['contabilidad.ver', 'contabilidad.editar', 'fiscal.config'],
     features: [
       { key: 'fce_seguimiento', label: 'Seguimiento posterior de Facturas de Crédito (aceptación y cesión)', default: false },
+      { key: 'caea_contingencia', label: 'Contingencia CAEA (emisión offline con informe posterior)', default: false },
     ],
     routePrefixes: ['/api/fiscal', '/api/afip'],
     aclRules: [

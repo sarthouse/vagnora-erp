@@ -39,6 +39,25 @@ export const AFIP_MODELS = {
     ],
   },
 
+  caea_periodos: {
+    table: 'caea_periodos',
+    fields: {
+      periodo: { type: 'TEXT', notNull: true, default: '' },
+      orden: { type: 'INTEGER', notNull: true, default: 1 },
+      punto_venta_id: { type: 'INTEGER', references: 'puntos_venta(id)', onDelete: 'SET NULL' },
+      caea: { type: 'TEXT', notNull: true, default: '' },
+      fch_vig_desde: { type: 'TEXT', default: '' },
+      fch_vig_hasta: { type: 'TEXT', default: '' },
+      fch_tope_informe: { type: 'TEXT', default: '' },
+      informado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      informado_fecha: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_caea_periodo', columns: ['empresa_id', 'periodo', 'orden'] },
+    ],
+    constraints: ['UNIQUE(empresa_id, periodo, orden, punto_venta_id)'],
+  },
+
   padron_alicuotas: {
     table: 'padron_alicuotas',
     fields: {

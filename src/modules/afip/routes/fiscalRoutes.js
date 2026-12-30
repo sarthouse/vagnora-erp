@@ -10,6 +10,15 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specCertificado } from '../print/certificadoDeclarativo.js';
+import * as afipSvc from '../services/afipService.js';
+
+function assertFiscalConfig(user) {
+  if (user && !hasPermission(user, 'fiscal.config')) {
+    const err = new Error('Permiso denegado (fiscal.config)');
+    err.status = 403;
+    throw err;
+  }
+}
 
 const pagoRetencionRepo = new BaseRepository({ model: MODELS.pago_retenciones });
 import { getConfig } from '../../base/services/configService.js';
@@ -27,6 +36,9 @@ function sendTxtDownload(res, filename, content) {
 
 const router = createRouter()
   .get('/api/fiscal/catalogo', () => ({ comprobantes: COMPROBANTES_AR }))
+  .get('/api/fiscal/caea/periodos', () => ({ periodos: afipSvc.listarCaeaPeriodos() }))
+  .post('/api/fiscal/caea/solicitar', async ({ body, user }) => { assertFiscalConfig(user); return afipSvc.solicitarCaea(body || {}); }, { status: 200 })
+  .post('/api/fiscal/caea/:id/informar', async ({ params, user }) => { assertFiscalConfig(user); return afipSvc.informarCaeaPeriodo(Number(params.id)); }, { status: 200 })
   .get('/api/fiscal/jurisdicciones', () => libroIvaSvc.listJurisdicciones())
   .get('/api/fiscal/vencimientos', ({ query }) => calFiscalSvc.listarVencimientosFiscales({
     anio: query.get('anio') || undefined,

@@ -34,6 +34,66 @@ const loadFailed = (fallback) => (err) => {
 };
 
 
+// Facturación diferida de una venta interna: elegible y modal de fecha
+// compartidos entre la ficha, el botón por fila y la acción masiva.
+const esVentaFacturable = (v) => Boolean(v)
+  && v.caracter === CARACTERES_DOCUMENTO.INTERNO
+  && (!v.clase_documento || v.clase_documento === CLASES_DOCUMENTO.FACTURA)
+  && [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(v.estado)
+  && !v.facturado_por_id;
+
+async function pedirFechaFacturacion(titulo, ventas = []) {
+  const hoy = new Date().toISOString().slice(0, 10);
+  const diasEntre = (desde, hasta) => Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86400000);
+  return showFormModal({
+    title: titulo,
+    submitText: 'Facturar',
+    initialState: { modo_fecha: 'hoy', fecha: hoy },
+    fields: [
+      {
+        name: 'modo_fecha',
+        label: 'Fecha de emisión de la factura',
+        help: 'La fecha elegida es la que se emite ante ARCA. Con “fecha original”, cada factura sale con la fecha de su venta interna.',
+        type: 'select',
+        required: true,
+        options: [
+          { value: 'hoy', label: `Fecha de hoy (${hoy})` },
+          { value: 'original', label: 'Fecha original de cada comprobante' },
+          { value: 'elegida', label: 'Otra fecha para todas' },
+        ],
+      },
+      { name: 'fecha', label: 'Fecha a utilizar', type: 'date' },
+    ],
+    onSubmit: (data) => {
+      if (data.modo_fecha === 'elegida') {
+        if (!data.fecha) { toast('Elegí una fecha para facturar.', true); return false; }
+        if (data.fecha > hoy) { toast('La fecha de emisión no puede ser futura.', true); return false; }
+      }
+      // Ventana ARCA: productos 5 días corridos, servicios 10. Se avisa y
+      // bloquea acá (y el backend vuelve a bloquear) antes de pedir el CAE.
+      if (data.modo_fecha === 'original' || data.modo_fecha === 'elegida') {
+        const fuera = (Array.isArray(ventas) ? ventas : []).filter((v) => {
+          const f = data.modo_fecha === 'original' ? String(v.fecha || '').slice(0, 10) : data.fecha;
+          const max = Number(v.afip_concepto) > 1 ? 10 : 5;
+          return f && diasEntre(f, hoy) > max;
+        });
+        if (fuera.length) {
+          toast(`ARCA no acepta retroactividad mayor a 5 días (productos) / 10 (servicios): ${fuera.length} comprobante(s) queda(n) fuera de ventana (ej. ${fuera[0].numero || `#${fuera[0].id}`}). Usá la fecha de hoy o una fecha dentro de la ventana.`, true);
+          return false;
+        }
+      }
+      return { modo_fecha: data.modo_fecha || 'hoy', fecha: data.modo_fecha === 'elegida' ? data.fecha : null };
+    },
+  });
+}
+
+async function facturarVentaConFecha(v, modoFecha) {
+  const endpoint = Number(v.pendiente_factura) === 1
+    ? `/api/ventas/${v.id}/facturar-ticket`
+    : `/api/ventas/${v.id}/facturar`;
+  return api(endpoint, { method: 'POST', body: JSON.stringify(modoFecha || {}) });
+}
+
 let vtaShowHidden = false;
 
 export async function renderVentasView() {
@@ -128,6 +188,33 @@ export async function renderVentasView() {
           },
         },
         {
+          id: 'facturar',
+          label: 'Facturar seleccionadas',
+          variant: 'primary',
+          confirm: (sel) => {
+            const n = sel.filter(esVentaFacturable).length;
+            return n ? `¿Emitir las facturas fiscales de ${n} venta(s) interna(s) seleccionada(s)? Cada una pide su CAE en ARCA.` : null;
+          },
+          onClick: async (sel) => {
+            const targets = sel.filter(esVentaFacturable);
+            if (!targets.length) { toast('No hay ventas internas facturables en la selección', true); return; }
+            const modoFecha = await pedirFechaFacturacion(`Facturar ${targets.length} venta(s) interna(s)`, targets);
+            if (!modoFecha) return;
+            let ok = 0;
+            const errores = [];
+            for (const v of targets) {
+              try {
+                await facturarVentaConFecha(v, modoFecha);
+                ok++;
+              } catch (err) {
+                errores.push(`${v.numero || `#${v.id}`}: ${err.message || err}`);
+              }
+            }
+            toast(`${ok} factura(s) emitida(s)${errores.length ? `, ${errores.length} con error (${errores[0]})` : ''}`, errores.length > 0);
+            await renderVentasView();
+          },
+        },
+        {
           id: 'anular',
           label: 'Anular seleccionadas',
           confirm: (sel) => {
@@ -216,6 +303,7 @@ export async function renderVentasView() {
           label: 'Acciones',
           render: v => `
             <div class="actions">
+              ${esVentaFacturable(v) ? renderActionBtn({ icon: 'fileText', title: 'Facturar (emitir factura fiscal)', attrs: { 'data-facturar-vta': v.id } }) : ''}
               ${v.estado !== ESTADOS_VENTA.ANULADA && !v.cae && [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(v.estado) ? renderActionBtn({ icon: 'cancel', title: 'Anular venta', attrs: { 'data-anul-vta': v.id } }) : ''}
               ${renderActionBtn({ icon: 'pdf', title: DRAFT_VENTA_STATES.includes(v.estado) ? 'Imprimir presupuesto PDF' : 'Imprimir comprobante PDF', attrs: { 'data-print-pdf-vta': v.id } })}
               ${renderActionBtn({ icon: 'print', title: 'Imprimir remito', attrs: { 'data-print-vta': v.id } })}
@@ -253,6 +341,19 @@ export async function renderVentasView() {
         } catch (err) {
           toast(err.message, true);
         }
+      });
+    });
+    root.querySelectorAll('[data-facturar-vta]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const v = items.find(x => String(x.id) === String(btn.dataset.facturarVta));
+        if (!v || !esVentaFacturable(v)) return;
+        const modoFecha = await pedirFechaFacturacion('Facturar venta interna', [v]);
+        if (!modoFecha) return;
+        try {
+          const res = await facturarVentaConFecha(v, modoFecha);
+          toast(`Factura fiscal emitida${res?.cae ? ` (CAE ${res.cae})` : ''}`);
+          await renderVentasView();
+        } catch (err) { toast(err.message, true); }
       });
     });
     root.querySelectorAll('[data-anul-vta]').forEach(btn => {
@@ -711,6 +812,55 @@ export async function renderVentaFormView({ id } = {}) {
                 </select>
               </div>
             </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Concepto ARCA<span class="field-help-icon" data-help="1 = productos · 2 = servicios · 3 = otros conceptos. En servicios se informan las fechas del servicio (ventana ARCA de 10 días)." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
+              <div class="ve-doc-field-ctrl">
+                <select name="afip_concepto" id="vta-afip-concepto">
+                  <option value="1" ${Number(v.afip_concepto || 1) === 1 ? 'selected' : ''}>1 · Productos</option>
+                  <option value="2" ${Number(v.afip_concepto || 1) === 2 ? 'selected' : ''}>2 · Servicios</option>
+                  <option value="3" ${Number(v.afip_concepto || 1) === 3 ? 'selected' : ''}>3 · Otros conceptos</option>
+                </select>
+              </div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Servicio desde</span>
+              <div class="ve-doc-field-ctrl"><input type="date" name="afip_fch_serv_desde" value="${esc(v.afip_fch_serv_desde || '')}" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Servicio hasta</span>
+              <div class="ve-doc-field-ctrl"><input type="date" name="afip_fch_serv_hasta" value="${esc(v.afip_fch_serv_hasta || '')}" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Fecha de pago (exportación)<span class="field-help-icon" data-help="Obligatoria en comprobantes E de servicios. En bienes va en el detalle WSFEX." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
+              <div class="ve-doc-field-ctrl"><input type="date" name="afip_fch_pago" value="${esc(v.afip_fch_pago || '')}" /></div>
+            </div>
+            ${/-E$/i.test(String(v.tipo_comprobante || '')) ? `
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Tipo exportación</span>
+              <div class="ve-doc-field-ctrl">
+                <select name="exp_tipo">
+                  <option value="1" ${Number(v.exp_tipo || 1) === 1 ? 'selected' : ''}>1 · Bienes</option>
+                  <option value="2" ${Number(v.exp_tipo || 1) === 2 ? 'selected' : ''}>2 · Servicios</option>
+                </select>
+              </div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Permiso de embarque</span>
+              <div class="ve-doc-field-ctrl"><input type="text" name="exp_permiso_embarque" value="${esc(v.exp_permiso_embarque || '')}" placeholder="N.º de despacho" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Destino mercadería (cód. país AFIP)</span>
+              <div class="ve-doc-field-ctrl"><input type="text" inputmode="numeric" name="exp_destino_mercaderia" value="${esc(v.exp_destino_mercaderia || '')}" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">País destino (CUIT país)</span>
+              <div class="ve-doc-field-ctrl"><input type="text" inputmode="numeric" name="exp_pais_destino" value="${esc(v.exp_pais_destino || '')}" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Incoterm</span>
+              <div class="ve-doc-field-ctrl"><input type="text" name="exp_incoterm" value="${esc(v.exp_incoterm || '')}" placeholder="FOB, CIF, EXW…" /></div>
+            </div>
+            ` : ''}
             ${v.caracter === CARACTERES_DOCUMENTO.FISCAL ? `
               <div class="ve-doc-field">
                 <span class="ve-doc-field-label">CAE</span>
@@ -797,6 +947,27 @@ export async function renderVentaFormView({ id } = {}) {
         toast('Seleccioná o creá un cliente', true);
         return;
       }
+      const confirmaFiscal = [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(targetEstado);
+      if (confirmaFiscal && Number(v.afip_concepto) > 1) {
+        if (!v.afip_fch_serv_desde || !v.afip_fch_serv_hasta) {
+          toast('En servicios (Concepto 2/3) cargá las fechas del servicio (desde/hasta).', true);
+          return;
+        }
+        if (v.afip_fch_serv_desde > v.afip_fch_serv_hasta) {
+          toast('La fecha de servicio “desde” no puede ser posterior a “hasta”.', true);
+          return;
+        }
+      }
+      if (confirmaFiscal && /-E$/i.test(String(v.tipo_comprobante || ''))) {
+        if (Number(v.exp_tipo || 1) === 2 && !v.afip_fch_pago) {
+          toast('En exportación de servicios cargá la fecha de pago.', true);
+          return;
+        }
+        if (Number(v.exp_tipo || 1) === 1 && (!v.exp_permiso_embarque || !v.exp_incoterm)) {
+          toast('En exportación de bienes cargá permiso de embarque e Incoterm.', true);
+          return;
+        }
+      }
       const requiereAfip = targetEstado === ESTADOS_VENTA.CONFIRMADA && diarioEsFiscal && !String(v.cae || '').trim();
       const nextEstado = requiereAfip ? ESTADOS_VENTA.BORRADOR : (targetEstado || v.estado || ESTADOS_VENTA.BORRADOR);
       const payload = {
@@ -865,10 +1036,11 @@ export async function renderVentaFormView({ id } = {}) {
         label: 'Emitir factura fiscal',
         primary: true,
         onClick: async (ev) => {
-          if (!(await showConfirmModal('¿Emitir la factura fiscal de este ticket y validarla en AFIP? No se duplicarán stock ni asientos.'))) return;
+          const modoFecha = await pedirFechaFacturacion('Facturar ticket', [v]);
+          if (!modoFecha) return;
           await withButtonLock(ev?.currentTarget, 'Facturando...', async () => {
             try {
-              const res = await api(`/api/ventas/${id}/facturar-ticket`, { method: 'POST' });
+              const res = await facturarVentaConFecha(v, modoFecha);
               toast(`Factura emitida. CAE ${res.cae}`);
               navigate(`/ventas/${res.venta_fiscal_id}`);
             } catch (err) { toast(err.message, true); }
@@ -899,6 +1071,32 @@ export async function renderVentaFormView({ id } = {}) {
             try {
               const res = await api(`/api/ventas/${id}/cae`, { method: 'POST' });
               toast(`CAE otorgado: ${res.cae} (Vto. ${res.cae_vto})`);
+              await renderVentaFormView({ id });
+            } catch (err) { toast(err.message, true); }
+          });
+        },
+      }] : []),
+      ...(isEdit && v.caracter === CARACTERES_DOCUMENTO.FISCAL && !v.cae ? [{
+        label: 'Recuperar CAE de ARCA',
+        className: 'btn btn-secondary',
+        onClick: async (ev) => {
+          await withButtonLock(ev?.currentTarget, 'Consultando...', async () => {
+            try {
+              const res = await api(`/api/ventas/${id}/cae-recuperar`, { method: 'POST' });
+              toast(`CAE recuperado: ${res.cae} (${res.numero})`);
+              await renderVentaFormView({ id });
+            } catch (err) { toast(err.message, true); }
+          });
+        },
+      }, {
+        label: 'Emitir con CAEA (contingencia)',
+        className: 'btn btn-secondary',
+        onClick: async (ev) => {
+          if (!(await showConfirmModal('¿Emitir este comprobante con CAEA (contingencia offline)? La emisión queda pendiente de informe a ARCA dentro del período.'))) return;
+          await withButtonLock(ev?.currentTarget, 'Emitiendo...', async () => {
+            try {
+              const res = await api(`/api/ventas/${id}/caea`, { method: 'POST' });
+              toast(`Emitido con CAEA ${res.cae} (${res.numero})`);
               await renderVentaFormView({ id });
             } catch (err) { toast(err.message, true); }
           });
@@ -982,9 +1180,10 @@ export async function renderVentaFormView({ id } = {}) {
           ...(puedeFacturar ? [{
             label: 'Facturar',
             onClick: async () => {
-              if (!(await showConfirmModal('¿Emitir la factura fiscal de esta venta interna? Se crea un comprobante fiscal vinculado con CAE; la venta interna no se modifica.'))) return;
+              const modoFecha = await pedirFechaFacturacion('Facturar venta interna', [v]);
+              if (!modoFecha) return;
               try {
-                const res = await api(`/api/ventas/${id}/facturar`, { method: 'POST', body: '{}' });
+                const res = await facturarVentaConFecha(v, modoFecha);
                 toast('Factura fiscal emitida');
                 if (res?.venta_fiscal_id) navigate(`/ventas/${res.venta_fiscal_id}`);
               } catch (err) { toast(err.message, true); }
@@ -1075,7 +1274,7 @@ export async function renderVentaFormView({ id } = {}) {
                       <option value="Rechazada" ${estadoCrudo === 'Rechazada' ? 'selected' : ''}>Rechazada</option>
                     </select></div>
                   <div class="field"><label for="vta-fce-fecha">Fecha del estado</label><input type="date" id="vta-fce-fecha" value="${esc(hoy)}"></div>
-                  <div class="field"><span class="field-title">&nbsp;</span><div><button type="button" class="btn btn-primary" id="vta-fce-guardar-estado">Guardar estado</button></div></div>
+                  <div class="field"><span class="field-title">&nbsp;</span><div><button type="button" class="btn btn-primary" id="vta-fce-guardar-estado">Guardar estado</button> <button type="button" class="btn btn-secondary" id="vta-fce-sincronizar">Actualizar estado en ARCA</button></div></div>
                 </div>
                 <h3 class="mt-md mb-sm">Cesión a banco o factor</h3>
                 <div class="form-grid">
@@ -1102,6 +1301,13 @@ export async function renderVentaFormView({ id } = {}) {
             try {
               const resp = await api(`/api/ventas/${id}/fce-estado`, { method: 'POST', body: { estado: host.querySelector('#vta-fce-estado')?.value, fecha: host.querySelector('#vta-fce-fecha')?.value } });
               toast('Estado de la FCE actualizado');
+              await mountFceSeguimiento({ ...registro, fce_estado: resp.fce_estado_registrado || resp.fce_estado, fce_estado_fecha: resp.fce_estado_fecha, fce_vence_aceptacion_tacita: resp.fce_vence_aceptacion_tacita });
+            } catch (err) { toast(err.message, true); }
+          });
+          host.querySelector('#vta-fce-sincronizar')?.addEventListener('click', async () => {
+            try {
+              const resp = await api(`/api/ventas/${id}/fce-sincronizar`, { method: 'POST', body: {} });
+              toast(`Estado sincronizado desde ARCA: ${resp.fce_estado_registrado || resp.fce_estado}${resp.estado_arca ? ` (${resp.estado_arca})` : ''}`);
               await mountFceSeguimiento({ ...registro, fce_estado: resp.fce_estado_registrado || resp.fce_estado, fce_estado_fecha: resp.fce_estado_fecha, fce_vence_aceptacion_tacita: resp.fce_vence_aceptacion_tacita });
             } catch (err) { toast(err.message, true); }
           });
@@ -1143,6 +1349,15 @@ export async function renderVentaFormView({ id } = {}) {
           v.comisionista_contacto_id = fd.get('comisionista_contacto_id') ? Number(fd.get('comisionista_contacto_id')) : null;
           v.fecha_entrega_est = fd.get('fecha_entrega_est');
           v.ubicacion_id = fd.get('ubicacion_id') ? Number(fd.get('ubicacion_id')) : null;
+          v.afip_concepto = fd.get('afip_concepto') ? Number(fd.get('afip_concepto')) : 1;
+          v.afip_fch_serv_desde = fd.get('afip_fch_serv_desde') || '';
+          v.afip_fch_serv_hasta = fd.get('afip_fch_serv_hasta') || '';
+          v.afip_fch_pago = fd.get('afip_fch_pago') || '';
+          if (fd.has('exp_tipo')) v.exp_tipo = Number(fd.get('exp_tipo')) || 1;
+          if (fd.has('exp_permiso_embarque')) v.exp_permiso_embarque = fd.get('exp_permiso_embarque') || '';
+          if (fd.has('exp_destino_mercaderia')) v.exp_destino_mercaderia = fd.get('exp_destino_mercaderia') || '';
+          if (fd.has('exp_pais_destino')) v.exp_pais_destino = fd.get('exp_pais_destino') || '';
+          if (fd.has('exp_incoterm')) v.exp_incoterm = fd.get('exp_incoterm') || '';
           if (fd.has('cae')) v.cae = fd.get('cae');
           if (fd.has('cae_vto')) v.cae_vto = fd.get('cae_vto');
           v.observaciones = fd.get('observaciones');
