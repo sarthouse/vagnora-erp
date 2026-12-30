@@ -10,27 +10,28 @@
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
 | 1 | GMAO: mantenimiento de máquinas (correctivo/preventivo sobre centros de trabajo) | M | Se apoya en centros de trabajo y etapas MES existentes |
-| 2 | QR restante: escaneo por cámara y credencial de kiosco | S/M | Etiquetas/remitos con QR ya hechos; falta la lectura |
-| 3 | Observabilidad con SLO y presupuesto de rendimiento por pantalla | S/M | `queryStats`, worker-status y salud ya existen; falta tablero/alertas |
-| 4 | Optimización de carga: blobs en MeLi/MP, lazy por pestaña, paginación Woo, `import()` por ruta | S/M | Medición HAR ya hecha; el resto es cableado |
-| 5 | Gastos de vehículos y empleados (dimensión en el gasto, bitácora con costo/km, rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y centro de costo |
-| 6 | IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | Bot v2 con herramientas e IA en el hilo hechos; quedan CRM/Meli, compras por foto y catálogo |
-| 7 | Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
-| 8 | Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | EFE + cambios en el patrimonio hechos; RECPAM/diferido/provisiones requieren contador por cliente |
-| 9 | Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
-| 10 | Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
-| 11 | Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
-| 12 | Confianza verificable: fases restantes (cupo progresivo; firma del taller con passkey desde el portal; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas y sellos de empresa + firma passkey de usuarios ERP ya implementados; el módulo fiduciario sigue apagado por defecto |
-| 13 | Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
-| 14 | Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
-| 15 | WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, inversión publicitaria) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
-| 16 | Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
-| 17 | Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
-| 18 | Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
-| 19 | Árboles jerárquicos: reparentado drag & drop y escala | M | Base del motor hecha (persistencia, teclado, match); drag & drop con validaciones es lo caro |
-| 20 | Cobranza sistemática: diferidos (canal WhatsApp y escalamiento intra-escalón) | S/M | Núcleo escalonado SMS/email ya hecho; quedan los dos diferidos |
-| 21 | Archivos: retención y purga de adjuntos | M | Búsqueda por contenido, organización y links ya hechos; falta la política de retención |
-| 22 | Conversaciones, llamadas y UI (respuestas compartidas, hilos, reunión desde calendario) | S/M | Borradores, salud TURN e IA en el hilo ya hechos |
+| 2 | Firma electrónica en documentos de gestión: orden de compra al enviar/aprobar, cierres contables y pagos sobre umbral (configurable por empresa) | M | Sellos Ed25519 + passkey WebAuthn ya operativos en órdenes de producción/recepciones; falta payload/firma de OC, cierres y pagos |
+| 3 | QR restante: escaneo por cámara y credencial de kiosco | S/M | Etiquetas/remitos con QR ya hechos; falta la lectura |
+| 4 | Observabilidad con SLO y presupuesto de rendimiento por pantalla | S/M | `queryStats`, worker-status y salud ya existen; falta tablero/alertas |
+| 5 | Optimización de carga: blobs en MeLi/MP, lazy por pestaña, paginación Woo, `import()` por ruta | S/M | Medición HAR ya hecha; el resto es cableado |
+| 6 | Gastos de vehículos y empleados (dimensión en el gasto, bitácora con costo/km, rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y centro de costo |
+| 7 | IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | Bot v2 con herramientas e IA en el hilo hechos; quedan CRM/Meli, compras por foto y catálogo |
+| 8 | Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
+| 9 | Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | EFE + cambios en el patrimonio hechos; RECPAM/diferido/provisiones requieren contador por cliente |
+| 10 | Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
+| 11 | Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
+| 12 | Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
+| 13 | Confianza verificable: fases restantes (cupo progresivo; firma del taller con passkey desde el portal; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas y sellos de empresa + firma passkey de usuarios ERP ya implementados; el módulo fiduciario sigue apagado por defecto |
+| 14 | Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
+| 15 | Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
+| 16 | WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, inversión publicitaria) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
+| 17 | Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
+| 18 | Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
+| 19 | Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
+| 20 | Árboles jerárquicos: reparentado drag & drop y escala | M | Base del motor hecha (persistencia, teclado, match); drag & drop con validaciones es lo caro |
+| 21 | Cobranza sistemática: diferidos (canal WhatsApp y escalamiento intra-escalón) | S/M | Núcleo escalonado SMS/email ya hecho; quedan los dos diferidos |
+| 22 | Archivos: retención y purga de adjuntos | M | Búsqueda por contenido, organización y links ya hechos; falta la política de retención |
+| 23 | Conversaciones, llamadas y UI (respuestas compartidas, hilos, reunión desde calendario) | S/M | Borradores, salud TURN e IA en el hilo ya hechos |
 | 24 | BI: resto menor (CQRS-lite y fuentes `ordenes_produccion`/eventos) | S/M | Núcleo BI ya cerrado; quedan las proyecciones y las fuentes nuevas |
 | — | Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
@@ -560,3 +561,24 @@ El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por
 - Escribir en un chat, cambiar a otro y volver restaura el texto; enviarlo lo borra del borrador.
 - Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
 - Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.
+
+## 30. Firma electrónica en documentos de gestión — [PENDIENTE M]
+
+**Estado actual:** el motor de sellos ya opera con dos capas —sello Ed25519 de empresa (clave autogenerada y cifrada, firma el JSON canónico del documento) y firma del responsable con passkey WebAuthn (el desafío es el hash del payload, verificación de usuario obligatoria, assertion guardada y reverificada)—. Hoy cubre órdenes de producción, recepciones de etapa, comunicaciones oficiales y operaciones de stock (con botón de firma en la orden). Es **firma electrónica** con valor probatorio interno, no firma digital certificada Ley 25.506 (sin certificado de licenciador ICP, sin sello de tiempo de autoridad): para documentos que deban valer así frente a terceros hace falta una integración separada con certificado homologado, fuera de este ítem.
+
+**Alcance:**
+
+- **Orden de compra (prioridad 1):** payload sellable desde el snapshot congelado al enviar; sello automático al enviar y firma passkey del aprobador cuando la orden supera el umbral de aprobación por monto (`compras.aprobar`) o según configuración. Botón «Firmar» y estado del sello en la ficha de la OC.
+- **Cierres contables (prioridad 2):** payload con el resumen del cierre (período, totales y hash de los asientos) firmado al cerrar el mes/ejercicio. No firmar asiento por asiento (volumen/ruido): el cierre es la unidad de auditoría.
+- **Pagos sobre umbral (prioridad 3):** payload beneficiario + monto + cuenta al confirmar el pago, con umbral configurable en Tesorería.
+- **Configuración por empresa:** sección «Firmas» por tipo de documento con modo `ninguna | sello solo | sello + firma del responsable | exigir passkey sobre umbral`, reutilizando el umbral de aprobación de compras. Defaults: OC con sello automático y passkey sobre umbral; cierre con passkey; pagos apagado.
+- **Fuera de alcance:** facturas de venta (la validez la da el CAE), movimientos de stock y pagos chicos (volumen), firma digital certificada ICP (proyecto aparte), y la firma de terceros sin usuario (sigue el mecanismo por token/portal de documentos de proyecto).
+
+**Alta de proveedores (ítem separado, no firma):** el alta interna ya existe (ficha de contacto con rol proveedor y alta rápida); el portal del proveedor es de consulta. Si se aborda después, es un **onboarding asistido interno** (validación CUIT contra padrón ARCA A5 ya disponible, condición IVA, CBU, rubros, adjuntos, estado pendiente de aprobación), no un formulario público abierto (riesgo de datos bancarios falsos). La aceptación de condiciones por el proveedor desde su portal puede apoyarse en la firma por token existente.
+
+### Criterio de aceptación
+
+- Una OC sobre el umbral no se envía sin la passkey del aprobador cuando el modo configurado lo exige; el sello verifica vigente y se marca modificado si la OC cambia después de sellada.
+- Un cierre firmado no puede rehacerse sin que la verificación lo marque modificado; el resumen firmado coincide con el balance del período.
+- Con el modo en «ninguna», ningún flujo actual cambia (sellos automáticos de órdenes de producción siguen como están).
+- Ningún documento sellado de esta tanda se presenta como firma digital certificada Ley 25.506 en UI ni en documentación.
