@@ -112,12 +112,12 @@
     ejecutarse dentro de un único `repo.transaction(...)` (con `SAVEPOINT`s re-entrantes); si falla cualquier
     paso, se revierte todo.
   - **Consistencia:** Validar siempre con `BaseRepository.validate()` contra `MODELS`, partida doble estricta
-    (`Debe === Haber`), reglas de `stateMachine.js`, claves foráneas activas (`PRAGMA foreign_keys = ON`) e
+    (`Debe === Haber`), reglas de `stateMachine.js`, claves foráneas activas en PostgreSQL e
     invariantes de stock/saldos antes de commitear. La partida doble debe además estar garantizada **en la
     base** (check/trigger Debe=Haber) y ningún flujo puede postear en un período cerrado: invariantes siempre
     activas, no habilitables por configuración.
-  - **Aislamiento:** Toda escritura transaccional corre bajo `BEGIN IMMEDIATE` en
-    `BaseRepository.transaction()` para serializar escrituras concurrentes y evitar condiciones de
+  - **Aislamiento:** Toda escritura transaccional corre dentro de una transacción PostgreSQL (`BEGIN`) en
+    `BaseRepository.transaction()`, serializada por el worker de la fachada síncrona para evitar condiciones de
     carrera entre lectura y escritura.
   - **Durabilidad:** Persistir siempre en PostgreSQL antes de dar por confirmada la operación y nunca
     acoplar rollbacks locales a fallos post-commit de integraciones externas (ej. sync saliente a WooCommerce);

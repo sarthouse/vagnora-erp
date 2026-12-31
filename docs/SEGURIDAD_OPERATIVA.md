@@ -22,7 +22,7 @@ El historial por entidad (`entidad_cambios`: ventas, compras, proyectos, tareas,
 
 ## Escaneo en CI
 
-Cada merge corre `scripts/auditRules.mjs` (arquitectura/SSOT), `scripts/securityAudit.mjs`, `npm audit --audit-level=high` (repo sin dependencias externas; el lockfile versionado lo hace reproducible) y la suite completa. El pentest externo es un proceso comercial que se agenda cuando haya SaaS multi-cliente; no es código.
+Cada merge corre `scripts/auditRules.mjs` (arquitectura/SSOT), `scripts/securityAudit.mjs`, `npm audit --audit-level=high` (audita la única dependencia runtime `pg` pineada en el lockfile versionado) y la suite completa. El pentest externo es un proceso comercial que se agenda cuando haya SaaS multi-cliente; no es código.
 
 ## Rotación de secretos
 

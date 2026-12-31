@@ -7,8 +7,8 @@
     <img src="https://img.shields.io/badge/Estado-Beta%20(v0.10.1)-orange?style=flat-square" alt="Beta" />
     <img src="https://img.shields.io/badge/Licencia-GPL--3.0-blue?style=flat-square" alt="GPL-3.0" />
     <img src="https://img.shields.io/badge/Node.js-22.5%2B%20%7C%2024-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
-    <img src="https://img.shields.io/badge/SQLite-Nativo%20(node%3Asqlite)-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite Nativo" />
-    <img src="https://img.shields.io/badge/Dependencias-Cero%20externas-2B6CB0?style=flat-square" alt="Zero Dependencies" />
+    <img src="https://img.shields.io/badge/PostgreSQL-17%2B%20(%C3%BAnico%20motor)-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 17+" />
+    <img src="https://img.shields.io/badge/Dependencias-Solo%20pg%20(runtime)-2B6CB0?style=flat-square" alt="Solo pg como dependencia runtime" />
     <img src="https://img.shields.io/badge/Fiscal-ARCA%20(ex%20AFIP)-FFC241?style=flat-square&labelColor=0F1F2A" alt="ARCA / AFIP" />
   </p>
 
@@ -19,9 +19,9 @@
 
 ## ¿Qué es Vagnora ERP?
 
-ERP/MES para PyMEs argentinas, pensado para correr **en tu oficina o red local** (sin nube obligatoria ni licencias por usuario): producción por etapas (MRP/MES), stock por movimientos con partida doble, POS, ventas/compras, contabilidad automática, sueldos LCT y facturación electrónica ante ARCA (ex AFIP), con **multi-empresa** (aislamiento por `empresa_id` dentro de una base y múltiples bases por sesión: archivos `.sqlite` o bases Postgres).
+ERP/MES para PyMEs argentinas, pensado para correr **en tu oficina, red local o VPS** (sin nube obligatoria ni licencias por usuario): producción por etapas (MRP/MES), stock por movimientos con partida doble, POS, ventas/compras, contabilidad automática, sueldos LCT y facturación electrónica ante ARCA (ex AFIP), con **multi-empresa** (aislamiento por `empresa_id` dentro de una base y múltiples instancias por sesión: bases o schemas en PostgreSQL).
 
-- **Node.js puro, casi sin dependencias**: backend `node:http` + SQLite nativo (`node:sqlite`, WAL) por defecto, con driver PostgreSQL opcional (`DB_DRIVER=pg`, única dependencia npm: `pg`); frontend SPA en JS modular sin paso de compilación.
+- **Node.js nativo con una sola dependencia runtime (`pg`)**: backend `node:http` + PostgreSQL 17+ (`DB_DRIVER=pg`, único motor soportado); frontend SPA en JS modular sin paso de compilación. Las bases SQLite legadas se convierten con `npm run pg:migrate-data`.
 - **Credenciales cifradas en reposo** (`cryptoVault`): correo, canales CRM, Slack, WooCommerce, Mercado Libre, Mercado Pago y clave privada AFIP. Todo se muestra enmascarado y los valores legados en claro se re-cifran al guardar.
 
 ## Arquitectura en un vistazo
@@ -94,8 +94,10 @@ Al entrar por primera vez, el setup crea la empresa y el primer usuario administ
 | `ALLOWED_HOSTS` | Hosts permitidos separados por coma (`*` en dev) | `localhost,127.0.0.1` |
 | `SECRET_TOKEN` | Secreto HMAC para firma de cookies | *(cambiar en producción)* |
 | `DB_MASTER_KEY` | Clave maestra del gestor de bases (`/bases-datos`) | *(cambiar en producción)* |
-| `DEFAULT_DB` | Base SQLite por defecto en `DB_DIR/<nombre>.sqlite` | `database` |
-| `DB_DIR` | Directorio de bases y XML AFIP (los tests se aíslan en `os.tmpdir()`) | `./db` |
+| `DATABASE_URL` | Conexión PostgreSQL (o `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`) | *(requerida)* |
+| `PG_DB_MODE` | `database` (una base por instancia) o `schema` (un schema por instancia, p. ej. Supabase) | `database` |
+| `DEFAULT_DB` | Nombre lógico de la base/instancia por defecto | `database` |
+| `DB_DIR` | Directorio local de respaldos y certificados auxiliares AFIP | `./db` |
 | `DISPATCH_INTERVAL_MS` | Intervalo del worker compartido de despacho | `60000` |
 | `COOKIE_SECURE` | `true` detrás de HTTPS | `false` |
 | `LOG_LEVEL` / `LOG_CONSOLE` / `LOG_TO_FILE` / `LOG_DIR` | Nivel y destinos de log | `info` / `true` / `true` / `./logs` |

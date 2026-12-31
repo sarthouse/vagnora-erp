@@ -4,7 +4,7 @@ Gracias por el interés. Este documento resume el flujo de trabajo obligatorio d
 
 ## Puesta en marcha
 
-- **Requisitos:** Node.js 22.5+ o 24 LTS. Sin dependencias npm: no hay `npm install`.
+- **Requisitos:** Node.js 22.5+ o 24 LTS y PostgreSQL 17+. Única dependencia runtime: `pg` (ejecutar `npm install`).
 - `npm start` — levanta el servidor en `http://localhost:3000` (al primer arranque genera el `.env`).
 - `npm run demo` — base local de ejemplo (`admin` / `admin123`) para explorar sin tocar datos reales.
 - `npm test` — suite `node:test`; `npm run audit` — reglas de arquitectura; `npm run check` — auditoría + seguridad + tests encadenados.

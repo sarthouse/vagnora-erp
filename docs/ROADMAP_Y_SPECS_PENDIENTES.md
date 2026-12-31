@@ -23,7 +23,7 @@
 | 12 | Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
 | 13 | Confianza verificable: fases restantes (cupo progresivo; firma del taller con passkey desde el portal; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas y sellos de empresa + firma passkey de usuarios ERP ya implementados; el módulo fiduciario sigue apagado por defecto |
 | 14 | Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
-| 15 | Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Inventario y spike de latencia hechos (driver `pg` 8.23.1; piso ~0,5 ms/consulta: la puerta pasa a presupuesto absoluto por pantalla y batchificar N+1 antes de la Fase 1) |
+| 15 | Migración a PostgreSQL (corte final Hostinger → Supabase en `PG_DB_MODE=schema`) | S/M | Fases 0–2, motor único PG, modo schema y Track E completados; resta verificar la conversión de la base vieja y ejecutar el corte final |
 | 16 | WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, inversión publicitaria) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
 | 17 | Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
 | 18 | Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
@@ -114,9 +114,11 @@ Decisión vigente: **no forkear Vagnora ERP** para integrar un sistema externo d
 - Un evento de orden/etapa de Vagnora llega firmado al sistema externo y es verificable por HMAC; sin clave válida, la API responde 401/429 según corresponda.
 - Apagar el módulo (o no instalar la integración) no afecta en nada la operación del ERP.
 
-## 6. Base de datos: migración a PostgreSQL — bases de planificación — [PLANIFICACIÓN]
+## 6. Base de datos: migración a PostgreSQL — corte final — [EN CORTE FINAL]
 
-**Decisión:** se planifica migrar el motor de base de datos a **PostgreSQL aun sin multi-instancia**. Los motivos son propios de una operación single-tenant/clientes por instancia: concurrencia de escritura real sin `database is locked` (SQLite WAL permite lectores concurrentes pero un solo escritor), analítica pesada (reportes e históricos) con planificador serio, operación madura (PITR, `pg_dump` probado, replicación lógica el día que haga falta) y plataforma futura (multi-tenancy o escala horizontal dejan de ser una reescritura). Esta decisión reemplaza al criterio anterior de «migrar solo ante disparador»; el detalle operativo vive en el plan interno de migración.
+**Estado actual:** PostgreSQL ya es el **único motor** soportado (`DB_DRIVER=pg` por defecto; `sqlite` retirado). Se completaron las Fases 0–2, la suite dual/PG en CI, el modo `PG_DB_MODE=schema` para Postgres administrado (Supabase) y el **Track E** (booleanos nativos, PKs/FKs internas `integer`, `created_at`/`updated_at` en `timestamptz` y eliminación de 16 índices redundantes). Solo resta validar la conversión de la base vieja de producción y ejecutar el corte final (Hostinger → Supabase en modo `schema`, con eventual salida futura a VPS co-ubicado en modo `database`).
+
+**Decisión (histórica):** se migró el motor de base de datos a **PostgreSQL aun sin multi-instancia**. Los motivos son propios de una operación single-tenant/clientes por instancia: concurrencia de escritura real sin `database is locked` (SQLite WAL permite lectores concurrentes pero un solo escritor), analítica pesada (reportes e históricos) con planificador serio, operación madura (PITR, `pg_dump` probado, replicación lógica el día que haga falta) y plataforma futura (multi-tenancy o escala horizontal dejan de ser una reescritura). Esta decisión reemplaza al criterio anterior de «migrar solo ante disparador»; el detalle operativo vive en el plan interno de migración.
 
 El costo dominante no es el driver: la capa de datos actual es **síncrona en todas partes** y el driver `pg` es asíncrono. Por eso la estrategia elegida **no** es propagar `await` por todo el sistema, sino una **fachada síncrona sobre un worker dueño de la conexión** (mailbox con `Atomics.wait`): `BaseRepository` conserva su API síncrona, los servicios, listeners, workers y generadores de PDF no cambian, y el costo se concentra en la capa de conexión. Único quiebre a la regla de cero dependencias runtime: entra el driver `pg`, aceptado explícitamente para esta migración.
 
@@ -461,7 +463,7 @@ Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME a
 
 La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio para admins, ACL por permiso, backups con ensayo de restore verificable, auditorías propias en CI). Falta la capa operativa:
 
-**Avance ✅ — capa operativa hecha**: restore drills calendarizados con evidencia (`restore_drills` + cola mensual del worker + ejecución manual con step-up; drill vencido/fallido alerta en el estado operativo vía `sistema.alerta`), auditoría por entidad con hash-chain verificable y exportable (`GET /api/config/auditoria/{verificar,exportar}`), escaneo de dependencias en CI (`npm audit --audit-level=high` sobre lockfile versionado, repo sin dependencias externas) y runbook de rotación de secretos e incidentes en `docs/SEGURIDAD_OPERATIVA.md`. Queda solo el pentest externo, que es proceso comercial y se agenda con SaaS multi-cliente. Verificado en `tests/backupRecovery.test.js` y `tests/auditoriaCadena.test.js`.
+**Avance ✅ — capa operativa hecha**: restore drills calendarizados con evidencia (`restore_drills` + cola mensual del worker + ejecución manual con step-up; drill vencido/fallido alerta en el estado operativo vía `sistema.alerta`), auditoría por entidad con hash-chain verificable y exportable (`GET /api/config/auditoria/{verificar,exportar}`), escaneo de dependencias en CI (`npm audit --audit-level=high` sobre lockfile versionado, audita la única dependencia runtime `pg` pineada) y runbook de rotación de secretos e incidentes en `docs/SEGURIDAD_OPERATIVA.md`. Queda solo el pentest externo, que es proceso comercial y se agenda con SaaS multi-cliente. Verificado en `tests/backupRecovery.test.js` y `tests/auditoriaCadena.test.js`.
 
 - **Restore drills calendarizados con evidencia**: ensayo periódico programado (cola del worker, mensual por defecto) que restaura el último backup en una base temporal, verifica integridad/conteos y registra evidencia (duración, RPO real, resultado) en una tabla auditable; si el drill vence sin correr, alerta por el estado operativo. Reusa `BackupRestoreService.verificarDesdeBuffer`.
 - **Logs de auditoría append-only con hash-chain**: la auditoría por entidad pasa a ser tamper-evident (cada fila encadena el hash de la anterior) y exportable; la inalterabilidad fuerte de asientos cerrados comparte el patrón.
@@ -572,7 +574,7 @@ El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por
 - Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
 - Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.
 
-## 30. Firma electrónica en documentos de gestión — [PENDIENTE M]
+## 29. Firma electrónica en documentos de gestión — [PENDIENTE M]
 
 **Estado actual:** el motor de sellos ya opera con dos capas —sello Ed25519 de empresa (clave autogenerada y cifrada, firma el JSON canónico del documento) y firma del responsable con passkey WebAuthn (el desafío es el hash del payload, verificación de usuario obligatoria, assertion guardada y reverificada)—. Hoy cubre órdenes de producción, recepciones de etapa, comunicaciones oficiales y operaciones de stock (con botón de firma en la orden). Es **firma electrónica** con valor probatorio interno, no firma digital certificada Ley 25.506 (sin certificado de licenciador ICP, sin sello de tiempo de autoridad): para documentos que deban valer así frente a terceros hace falta una integración separada con certificado homologado, fuera de este ítem.
 
@@ -593,7 +595,7 @@ El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por
 - Con el modo en «ninguna», ningún flujo actual cambia (sellos automáticos de órdenes de producción siguen como están).
 - Ningún documento sellado de esta tanda se presenta como firma digital certificada Ley 25.506 en UI ni en documentación.
 
-## 31. POS: terminales de pago PSP, cupones y lotes de tarjeta — [PENDIENTE M]
+## 30. POS: terminales de pago PSP, cupones y lotes de tarjeta — [PENDIENTE M]
 
 **Estado actual:** el POS ya cobra mixto con recargos por medio de pago, redondeo de vuelto, arqueo de efectivo por denominaciones, cola offline idempotente (`client_tx_id`), anulación/nota de crédito y ticket térmico. Pero una tarjeta hoy es solo texto libre: `cobro_lineas` guarda `cuenta_id`, `metodo`, `referencia` y `monto` (`src/modules/tesoreria/models.js`), sin terminal PSP, sin intent de pago aprobado antes de confirmar la venta y sin datos de cupón consultables (autorización/NSU, marca, emisor, últimas 4, cuotas). El «lote» del POS es el de inventario, no el cierre de lote de la terminal. El arqueo solo controla efectivo y la tarjeta se imputa como acreditada al instante en la cuenta destino, sin lote que conciliar contra la liquidación neta real (bruto − comisiones − retenciones). Mercado Pago online ya tiene el patrón a generalizar: credenciales cifradas en `mp_config`, espejo de `settlement_report`/`mp_pagos`, cobro con transitoria `1.1.09` y link de pago en Ventas — pero no llega al POS.
 
@@ -615,7 +617,7 @@ El resto de Archivos ya está cerrado y registrado en COMPLETADOS (búsqueda por
 - La liquidación importada/descargada del PSP cuadra contra el lote (bruto − comisiones − retenciones = neto) y las diferencias quedan visibles por venta, sin inflar el saldo bancario antes de la acreditación.
 - Sin credenciales PSP configuradas, el POS sigue cobrando igual que hoy (Fase 0 manual).
 
-## 32. RRHH: departamentos, jerarquías, organigrama imprimible y aprobación por jefe — [PENDIENTE M/L]
+## 31. RRHH: departamentos, jerarquías, organigrama imprimible y aprobación por jefe — [PENDIENTE M/L]
 
 **Estado actual:** `empleados.puesto` es texto libre y `sector` un enum cerrado (`Producción | Administración | Comercial`, `src/modules/rrhh/models.js:28-34`); no existen departamento, jefe ni organigrama. El `sector` tiene consumidores duros —el asiento de sueldos lo usa binario con `cuenta_sueldos_id` como override (`nominaService.js:1755-1757`) y el Libro de Sueldos Digital lo imprime en el registro 02 (`libroSueldosDigitalService.js:115`)—, así que no se elimina: pasa a ser atributo del departamento. Las licencias ya tienen flujo `Pendiente → Aprobada/Rechazada` y solicitud desde el portal (`portalService.solicitarLicencia`, `nominaLicenciasArtService.js`), pero sin control de quién aprueba ni registro de la decisión. A favor: `empleados` ya es empresa-scoped con `usuario_id` (resuelve al jefe en sesión), el engine ya trae `renderHierarchyTree` para la vista en árbol accesible y el patrón de árbol validado es `ubicaciones.parent_id`. Plan detallado de trabajo: `/home/tiago/.opencode/plan/rrhh-departamentos-jerarquias-organigrama.md` (fuera del repo).
 

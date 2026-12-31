@@ -38,7 +38,7 @@ flowchart TD
 
 ## 2. Ciclo de Vida Transaccional y Eventos (`SAVEPOINT` + `domainBus`)
 
-Todas las operaciones compuestas corren bajo `BEGIN IMMEDIATE` en `BaseRepository.transaction()`. Si un listener de `domainBus` o helper interno invoca otra transacción, `BaseRepository` detecta `this.db.isTransaction === true` y abre un `SAVEPOINT` re-entrante. Cualquier excepción revierte todo atómicamente. Las integraciones externas salientes (WooCommerce, Mercado Libre) se ejecutan post-commit vía `setImmediate` + `runWithDatabase(dbName,...)`.
+Todas las operaciones compuestas corren bajo una transacción PostgreSQL (`BEGIN`) en `BaseRepository.transaction()`. Si un listener de `domainBus` o helper interno invoca otra transacción, `BaseRepository` detecta `this.db.isTransaction === true` y abre un `SAVEPOINT` re-entrante. Cualquier excepción revierte todo atómicamente. Las integraciones externas salientes (WooCommerce, Mercado Libre) se ejecutan post-commit vía `setImmediate` + `runWithDatabase(dbName,...)`.
 
 ```mermaid
 sequenceDiagram
@@ -49,7 +49,7 @@ sequenceDiagram
     participant DB as BaseRepository / PostgreSQL
 
     R->>S: createVenta(payload, user)
-    S->>DB: repo.transaction() -> BEGIN IMMEDIATE
+    S->>DB: repo.transaction() -> BEGIN
     S->>DB: validar y persistir cabecera + lineas
     S->>B: domainBus.emit("venta.confirmada", ctx)
     B->>L: ejecutar listeners sincronos (priority 20 -> 10)
@@ -125,4 +125,4 @@ El frontend es una Single Page Application en **Vanilla ESM** sin bundler ni fra
 - **Migraciones versionadas expand–contract (`src/db/migrations.js` + `src/db/schema.js`)**: el DDL sale de los modelos declarativos y solo agrega columnas/tablas (expand permanente); toda transformación de datos es un **paso registrado** en `schema_migraciones` por base (`ejecutarPasoMigracion`, atómico por savepoint, reintento al arrancar siguiente si falla), incluidos los pasos pre-schema. La versión de una base es el conjunto de pasos aplicados (`versionEsquema()`). Contraer (retirar lo viejo) es siempre un paso posterior separado, con test sobre base vieja. En producción el arranque se niega a migrar una base existente sin restore drill verificado reciente (`verificarGateRespaldo`).
 - **Canales multi-empresa con ingesta única (`wooService`)**: la tienda global separa conexión física (compartida, con polling/webhook únicos) del perfil por empresa (que emite con su propio contexto ALS: misma maquinaria de procesamiento, otro tenant). El crudo vive una sola vez (`woo_pedidos_globales`) y el puente por empresa (`woo_pedido_empresas`) referencia venta/cobro; el despacho respeta el gate de gateway/estado de cada perfil y la validación de solapes impide que dos perfiles activos cubran el mismo gateway o publiquen el mismo eje en la tienda física.
 - **Adjuntos con pipeline (versionado + texto + links)**: el archivo vigente y sus versiones históricas conviven (`adjunto_versiones`, snapshot append-only al reemplazar/restaurar); un job del worker extrae texto liviano (PDF/txt/docx, sin OCR, con topes) a `texto_extraido` para búsqueda por contenido sin cargar el texto en los listados; y el link compartido reusa la infraestructura de tokens del portal (`portal_enlaces`, entidad `adjunto`) con expiración, revocación y conteo de accesos.
-- **Cobertura de Arquitectura:** 117 servicios POO+DI (`0` pendientes procedurales en `scripts/auditRules.mjs`), 24 módulos DAG (0 ciclos) y suite `node --test` (ver `npm test`).
+- **Cobertura de Arquitectura:** 121 servicios POO+DI (`0` pendientes procedurales en `scripts/auditRules.mjs`), 24 módulos DAG (0 ciclos) y suite `node --test` (ver `npm test`).

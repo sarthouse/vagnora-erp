@@ -3,6 +3,11 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). La numeración citada es la vigente al momento de cada cierre (renumerado el 2026-12-12, el 2026-12-22 y el 2026-12-28 al retirar ítems cerrados).
 
+## 2026-12-31 - PostgreSQL único motor, Track E y Track F (dev, sin publicar)
+
+- ✅ **Track E (right-sizing de tipos e índices PostgreSQL):** columnas booleanas nativas (`booleanos_nativos_pg`), PKs/FKs internas de `bigint` a `integer` (`pks_fks_integer`, ids externos se mantienen en `bigint`), `created_at`/`updated_at` de `text` a `timestamptz` (`timestamps_timestamptz` + helper `diaIso` en `src/core/formatUtils.js`) y baja de 16 índices redundantes (`limpiar_indices_redundantes`) en `src/db/migrations.js` y `src/core/schemaBuilder.js`.
+- ✅ **Track F (parsers PG, índices parciales en colas y booleanos en API/migrador):** parsers estables en `src/db/pgWorker.mjs` (`date` como `YYYY-MM-DD`, `numeric` como `number`, `json`/`jsonb` como texto JSON), soporte `where` en `buildIndexesSql`, paso `indices_parciales_colas` (`export_jobs`, `print_jobs`, `crm_outbox`, `mail_envios`), normalización de `f.boolean` en `src/db/pgMigrateData.js` y `parseBoolParam` devolviendo `true`/`false` en `src/routes/http.js`.
+
 ## 2026-12-30 - Lotes chicos de producción cerrado: centro explícito, partición automática y compra consolidada
 
 - ✅ **Centro de trabajo explícito por etapa:** `centro_trabajo_id` en `etapas_config`, `receta_etapas` y `orden_etapas` (snapshot al crear la orden, con override por tarea en el reparto y por etapa en la ficha); selector en la receta y en la orden; la capacidad resuelve explícito → taller → sin asignar (sin imputar al primer interno) y el modal de reparto muestra la capacidad del centro elegido. Backfill idempotente `backfill_centro_trabajo_etapas` (config → taller → único interno). Verificado en `tests/paquetesProduccion.test.js`.
