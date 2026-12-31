@@ -38,6 +38,15 @@ export function distanciaKm(lat1, lng1, lat2, lng2) {
   return Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
 }
 
+/** PG devuelve el TEXT con CURRENT_TIMESTAMP como "2026-12-31 00:52:17.123456+00":
+ * sin ":" en la zona horaria Date.parse da NaN. Normalizar antes de parsear. */
+export function parseFechaDb(v) {
+  if (v instanceof Date) return v.getTime();
+  const s = String(v || '').trim().replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+  const ms = s ? new Date(s).getTime() : NaN;
+  return ms;
+}
+
 function diasEntre(desdeIso, hastaIso) {
   const a = Date.parse(`${cut10(desdeIso)}T00:00:00Z`);
   const b = Date.parse(`${cut10(hastaIso)}T00:00:00Z`);
@@ -310,7 +319,7 @@ export class EopService {
         .get();
       if (previa) {
         const km = distanciaKm(previa.lat, previa.lng, lat, lng);
-        const previaMs = new Date(String(previa.created_at || '').replace(' ', 'T')).getTime();
+        const previaMs = parseFechaDb(previa.created_at);
         const minutos = Number.isNaN(previaMs) ? null : Math.max(0, Math.round((Date.now() - previaMs) / 60000));
         if (km > 50 && minutos !== null && minutos <= 60) {
           alertaDistancia = `Posible inconsistencia: ${km} km en ${Math.max(1, minutos)} min desde la declaración anterior`;
