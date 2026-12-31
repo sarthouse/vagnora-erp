@@ -58,6 +58,7 @@ export class PgConnection {
     this.dec = new TextDecoder();
     this.enTransaccion = false;
     this.errorWorker = null;
+    this._arrancando = true;
     this.worker = new Worker(new URL('./pgWorker.mjs', import.meta.url), {
       workerData: { ctrlSab: this.ctrlSab, bufSab: this.bufSab, connectionString, searchPathSchema },
     });
@@ -67,6 +68,7 @@ export class PgConnection {
     // principal está bloqueado en Atomics.wait, así que no hay salida prematura.
     this.worker.unref();
     this.esperarLibre();
+    this._arrancando = false;
   }
 
   get isTransaction() {
@@ -81,9 +83,12 @@ export class PgConnection {
     let valor;
     while ((valor = Atomics.load(this.ctrl, 0)) !== 0) {
       if (this.errorWorker) throw this.errorWorker;
-      if (valor === 3) {
+      if (valor === 3 && this._arrancando) {
         // Error de arranque reportado por el worker vía buffer (su evento
         // 'error' no puede entregarse mientras bloqueamos en Atomics.wait).
+        // Fuera del arranque, el 3 es la respuesta de error de la consulta
+        // anterior ya consumida: la conexión está ocupada hasta que el worker
+        // vuelva a idle (0), no es un error de arranque y se espera como busy.
         let mensaje = 'error de arranque del worker PG';
         try { mensaje = JSON.parse(this.dec.decode(this.buf.subarray(0, Atomics.load(this.ctrl, 1)))).error || mensaje; } catch { /* ignore */ }
         throw new Error(`Postgres: ${mensaje}`);
