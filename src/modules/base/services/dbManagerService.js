@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { ENV } from '../../../config/env.js';
 import { DB_DIR, getConnection, getCurrentDbName, closeConnection, isValidDbName, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg, pgDatabaseName } from '../../../db.js';
 import { exportarDumpPg, importarDumpPg } from '../../../db/pgDump.js';
+import { clonarSchemaPg } from '../../../db/pgClone.js';
 import { UPLOADS_DIR } from './metaService.js';
 
 /** Existencia de la base PG de la app. */
@@ -56,18 +57,24 @@ export function duplicateDatabase(sourceName, targetName) {
   if (!databaseExists(src)) throw new Error(`La base origen "${src}" no existe.`);
   if (databaseExists(dst)) throw new Error(`La base destino "${dst}" ya existe.`);
 
-  // Dump del origen -> alta del destino -> restore (las secuencias
-  // identity viajan en el dump). Los adjuntos siguen en disco.
-  const tmpDump = path.join(os.tmpdir(), `vgn-dup-${dst}-${Date.now()}.sql`);
-  try {
-    exportarDumpPg(src, tmpDump);
-    crearBasePg(dst);
-    importarDumpPg(dst, tmpDump, { schemaOrigen: pgDatabaseName(src) });
-  } catch (err) {
-    try { borrarBasePg(dst); } catch { /* best effort */ }
-    throw err;
-  } finally {
-    try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
+  if (ENV.PG_DB_MODE === 'schema') {
+    // En modo schema clonamos server-side sin depender de pg_dump/psql
+    // (compatible con hostings administrados como Hostinger Web Apps + Supabase).
+    clonarSchemaPg(src, dst);
+  } else {
+    // Dump del origen -> alta del destino -> restore (las secuencias
+    // identity viajan en el dump). Los adjuntos siguen en disco.
+    const tmpDump = path.join(os.tmpdir(), `vgn-dup-${dst}-${Date.now()}.sql`);
+    try {
+      exportarDumpPg(src, tmpDump);
+      crearBasePg(dst);
+      importarDumpPg(dst, tmpDump, { schemaOrigen: pgDatabaseName(src) });
+    } catch (err) {
+      try { borrarBasePg(dst); } catch { /* best effort */ }
+      throw err;
+    } finally {
+      try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
+    }
   }
 
   const srcUploads = path.join(UPLOADS_DIR, src);
