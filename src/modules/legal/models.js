@@ -359,9 +359,6 @@ export const LEGAL_MODELS = {
       actualizado_en: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(empresa_id, expediente_id)'],
-    indexes: [
-      { name: 'idx_legal_concursos_expediente', columns: ['empresa_id', 'expediente_id'] },
-    ],
   },
 
   legal_creditos_concurso: {
@@ -507,8 +504,5 @@ export const LEGAL_MODELS = {
       creado_en: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(empresa_id, libro_id, folio)'],
-    indexes: [
-      { name: 'idx_legal_libro_asientos_libro', columns: ['empresa_id', 'libro_id', 'folio'] },
-    ],
   },
 };

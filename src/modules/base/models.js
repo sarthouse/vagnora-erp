@@ -200,7 +200,6 @@ export const BASE_MODELS = {
     },
     constraints: ['UNIQUE(usuario_id, empresa_id)'],
     indexes: [
-      { name: 'idx_usuario_empresas_usr', columns: ['usuario_id'] },
       { name: 'idx_usuario_empresas_emp', columns: ['empresa_id'] },
     ],
   },
@@ -218,7 +217,7 @@ export const BASE_MODELS = {
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       fecha_completado: { type: 'TEXT', default: '' },
     },
-    indexes: [{ name: 'idx_export_jobs_estado', columns: ['empresa_id', 'estado', 'id'] }],
+    indexes: [{ name: 'idx_export_jobs_activos', columns: ['empresa_id', 'estado', 'id'], where: "estado IN ('Pendiente', 'Procesando')" }],
   },
 
   secuencias: {
@@ -423,7 +422,6 @@ export const BASE_MODELS = {
       autor_nombre: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(adjunto_id, version)'],
-    indexes: [{ name: 'idx_adjunto_versiones_adjunto', columns: ['adjunto_id', 'version'] }],
   },
 
   portal_enlaces: {
@@ -616,6 +614,7 @@ export const BASE_MODELS = {
     indexes: [
       { name: 'idx_mail_envios_contacto', columns: ['empresa_id', 'contacto_id', 'id'] },
       { name: 'idx_mail_envios_estado', columns: ['empresa_id', 'estado', 'id'] },
+      { name: 'idx_mail_envios_reintento', columns: ['empresa_id', 'proximo_reintento_at', 'id'], where: 'pendiente_reintento = true' },
     ],
   },
 

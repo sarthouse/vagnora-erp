@@ -126,13 +126,27 @@ export function migrarSqliteAPg({ origenSqlite, destinoApp, force = false, dryRu
         if (!cols.length) continue;
         const filas = src.prepare('SELECT ' + cols.join(', ') + ' FROM ' + tabla).all();
         if (filas.length) {
+          const colsBool = new Set(
+            Object.entries(model.fields || {})
+              .filter(([, f]) => f?.boolean)
+              .map(([nombre]) => nombre),
+          );
           const porLote = Math.max(1, Math.min(200, Math.floor(5000 / cols.length) || 1));
           const tuple = '(' + cols.map(() => '?').join(', ') + ')';
           for (let i = 0; i < filas.length; i += porLote) {
             const lote = filas.slice(i, i + porLote);
             const sql = 'INSERT INTO ' + tabla + ' (' + cols.join(', ') + ') VALUES ' + lote.map(() => tuple).join(', ');
             const valores = [];
-            for (const fila of lote) for (const c of cols) valores.push(fila[c] ?? null);
+            for (const fila of lote) {
+              for (const c of cols) {
+                const raw = fila[c] ?? null;
+                if (raw !== null && colsBool.has(c)) {
+                  valores.push(raw === true || raw === 1 || raw === '1' || raw === 'true');
+                } else {
+                  valores.push(raw);
+                }
+              }
+            }
             conn.prepare(sql).run(...valores);
           }
         }

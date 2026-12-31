@@ -9,6 +9,7 @@ import {
   ESTADOS_PRESUPUESTO,
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
+import { diaIso } from '../../../core/formatUtils.js';
 import { defaultCrmComunicacionesService } from './crmComunicacionesService.js';
 
 export const OPORTUNIDAD_SM = createStateMachine({
@@ -544,7 +545,7 @@ export class CrmPipelineService {
     const cid = Number(contactoId || 0);
     const interacciones = this.listInteracciones({ contacto_id: cid }).map((i) => ({
       tipo: 'interaccion',
-      fecha: String(i.created_at || '').slice(0, 10),
+      fecha: diaIso(i.created_at),
       canal: i.canal,
       titulo: i.asunto || `Interacción (${i.canal})`,
       detalle: i.mensaje,
@@ -554,7 +555,7 @@ export class CrmPipelineService {
 
     const oportunidades = this.listOportunidades({ contacto_id: cid }).map((o) => ({
       tipo: 'oportunidad',
-      fecha: String(o.created_at || '').slice(0, 10),
+      fecha: diaIso(o.created_at),
       canal: o.origen_canal || 'directo',
       titulo: `Oportunidad: ${o.titulo}`,
       detalle: o.motivo_perdida ? `Etapa: ${o.etapa} · Motivo: ${o.motivo_perdida}` : `Etapa: ${o.etapa}`,
@@ -564,7 +565,7 @@ export class CrmPipelineService {
 
     const presupuestos = this.presupuestoRepo.query().where('contacto_id', cid).orderBy('id', 'DESC').all().map((p) => ({
       tipo: 'presupuesto',
-      fecha: p.fecha || String(p.created_at || '').slice(0, 10),
+      fecha: p.fecha || diaIso(p.created_at),
       canal: 'presupuesto',
       titulo: `Presupuesto #${p.id}: ${p.titulo || ''}`,
       detalle: `Monto: ${Number(p.total_monto || 0).toFixed(2)}`,
@@ -574,7 +575,7 @@ export class CrmPipelineService {
 
     const ventas = this.ventaRepo.query().where('contacto_id', cid).orderBy('id', 'DESC').all().map((v) => ({
       tipo: 'venta',
-      fecha: v.fecha || String(v.created_at || '').slice(0, 10),
+      fecha: v.fecha || diaIso(v.created_at),
       canal: v.caracter || 'venta',
       titulo: `Venta ${v.numero || `#${v.id}`}`,
       detalle: `Total: ${Number(v.total || 0).toFixed(2)}`,

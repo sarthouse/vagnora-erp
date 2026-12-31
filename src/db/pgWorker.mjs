@@ -28,6 +28,13 @@ try {
   // Los IDENTITY bigint vuelven como number (los ids de la app entran en 2^53):
   // sin esto, cada id llegaría como string y rompería comparaciones estrictas.
   pg.types.setTypeParser(20, (v) => Number(v));
+  // Track F: parsers estables para tipos nativos PG sin romper el contrato JS:
+  // date (1082) como 'YYYY-MM-DD' sin corrimiento TZ, numeric (1700) como number
+  // y json/jsonb (114/3802) como texto JSON para los JSON.parse existentes.
+  pg.types.setTypeParser(1082, (v) => v);
+  pg.types.setTypeParser(1700, (v) => Number(v));
+  pg.types.setTypeParser(114, (v) => v);
+  pg.types.setTypeParser(3802, (v) => v);
   client = new pg.Client({ connectionString: workerData.connectionString, connectionTimeoutMillis: 15_000 });
   await client.connect();
   if (workerData.searchPathSchema) {
@@ -42,6 +49,7 @@ try {
   throw err;
 }
 
+const MAX_PREPARADAS = 500;
 const cachePreparadas = new Map();
 let contadorStmts = 0;
 
@@ -71,7 +79,17 @@ for (;;) {
     let consulta = sql;
     if (params && params.length) {
       let nombre = cachePreparadas.get(sql);
-      if (!nombre) {
+      if (nombre) {
+        // LRU: mover al final del Map.
+        cachePreparadas.delete(sql);
+        cachePreparadas.set(sql, nombre);
+      } else {
+        if (cachePreparadas.size >= MAX_PREPARADAS) {
+          const viejoSql = cachePreparadas.keys().next().value;
+          const viejoNombre = cachePreparadas.get(viejoSql);
+          cachePreparadas.delete(viejoSql);
+          try { await client.query(`DEALLOCATE "${viejoNombre}"`); } catch { /* ya desalojado */ }
+        }
         nombre = `pgstmt_${++contadorStmts}`;
         cachePreparadas.set(sql, nombre);
       }
@@ -91,8 +109,9 @@ for (;;) {
       res = await client.query({ text: sql, values: params });
     }
     // DDL (ALTER/CREATE/DROP…): los planes nombrados sobre tablas afectadas
-    // quedan inválidos; desalojarlos para que se repreparen con el schema nuevo.
-    if (/^\s*(ALTER|CREATE|DROP|TRUNCATE)\b/i.test(String(sql))) {
+    // quedan inválidos; desalojarlos solo si había sentencias cacheadas (en
+    // migraciones masivas con cientos de ALTERs evita roundtrips inútiles).
+    if (cachePreparadas.size > 0 && /^\s*(ALTER|CREATE|DROP|TRUNCATE)\b/i.test(String(sql))) {
       cachePreparadas.clear();
       try { await client.query('DEALLOCATE ALL'); } catch { /* best effort */ }
     }

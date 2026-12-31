@@ -28,8 +28,8 @@ export function serializeApiBooleans(val) {
 export function parseBoolParam(val) {
   if (val === undefined || val === null || val === '') return undefined;
   const s = String(val).trim().toLowerCase();
-  if (s === '1' || s === 'true') return 1;
-  if (s === '0' || s === 'false') return 0;
+  if (s === '1' || s === 'true') return true;
+  if (s === '0' || s === 'false') return false;
   return val;
 }
 

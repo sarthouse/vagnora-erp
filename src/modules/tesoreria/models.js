@@ -359,7 +359,6 @@ export const TESORERIA_MODELS = {
       valor: { type: 'REAL', notNull: true, min: 0 },
     },
     constraints: ['UNIQUE(empresa_id, serie, fecha)'],
-    indexes: [{ name: 'idx_indices_serie_fecha', columns: ['empresa_id', 'serie', 'fecha'] }],
   },
 
   cotizaciones_moneda: {

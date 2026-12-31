@@ -72,7 +72,6 @@ export const MENSAJES_MODELS = {
     },
     indexes: [
       { name: 'idx_mensajes_reacciones_unique', columns: ['empresa_id', 'mensaje_id', 'usuario_id', 'emoji'], unique: true },
-      { name: 'idx_mensajes_reacciones_mensaje', columns: ['empresa_id', 'mensaje_id'] },
     ],
   },
 
@@ -220,7 +219,6 @@ export const MENSAJES_MODELS = {
     },
     indexes: [
       { name: 'idx_mensajes_encuesta_votos_unique', columns: ['empresa_id', 'encuesta_id', 'usuario_id'], unique: true },
-      { name: 'idx_mensajes_encuesta_votos_encuesta', columns: ['empresa_id', 'encuesta_id'] },
     ],
   },
 

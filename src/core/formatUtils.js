@@ -14,6 +14,16 @@ export function hoyIso(fecha = null) {
   return /^\d{4}-\d{2}-\d{2}/.test(texto) ? texto.slice(0, 10) : new Date().toISOString().slice(0, 10);
 }
 
+/** Dia YYYY-MM-DD de un valor de fecha de DB (Date de timestamptz o cadena); '' si no hay fecha valida. */
+export function diaIso(valor) {
+  if (!valor) return '';
+  if (valor instanceof Date) return Number.isNaN(valor.getTime()) ? '' : valor.toISOString().slice(0, 10);
+  const texto = String(valor).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(texto)) return texto.slice(0, 10);
+  const fecha = new Date(texto);
+  return Number.isNaN(fecha.getTime()) ? '' : fecha.toISOString().slice(0, 10);
+}
+
 /** Periodo YYYY-MM de una fecha (o del mes actual). */
 export function periodoActual(fecha = null) {
   return hoyIso(fecha).slice(0, 7);

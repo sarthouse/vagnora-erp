@@ -45,7 +45,6 @@ export const EOP_MODELS = {
       observaciones: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(empresa_id, contacto_id)'],
-    indexes: [{ name: 'idx_taller_diligencias_contacto', columns: ['empresa_id', 'contacto_id'] }],
   },
 
   taller_diligencia_items: {
@@ -68,7 +67,6 @@ export const EOP_MODELS = {
       legal_documento_id: { type: 'INTEGER', references: 'legal_documentos(id)', onDelete: 'SET NULL' },
     },
     constraints: ['UNIQUE(empresa_id, diligencia_id, tipo)'],
-    indexes: [{ name: 'idx_diligencia_items_diligencia', columns: ['empresa_id', 'diligencia_id'] }],
   },
 
   comunicaciones_oficiales: {

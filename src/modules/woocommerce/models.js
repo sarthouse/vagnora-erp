@@ -45,9 +45,6 @@ export const WOO_MODELS = {
       last_sync_at: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(tienda_global_id, woo_id)'],
-    indexes: [
-      { name: 'idx_woo_ped_globales_tienda', columns: ['tienda_global_id', 'woo_id'] },
-    ],
   },
 
   woo_pedido_empresas: {

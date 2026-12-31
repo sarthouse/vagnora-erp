@@ -10,7 +10,9 @@ import {
 } from '../modules/woocommerce/services/mpMeta.js';
 import { BaseRepository } from '../core/BaseRepository.js';
 import { ahoraSql, columnasDeTabla, existeTabla, listarTablas } from './dialect.js';
+import { createLogger } from '../core/logger.js';
 
+const log = createLogger('MIGRACIONES');
 const AHORA_SQL = ahoraSql();
 
 /**
@@ -143,6 +145,7 @@ export function listarMigracionesAplicadas(db) {
 export function ejecutarPasoMigracion(db, id, fn, { transaccional = true } = {}) {
   asegurarRegistroMigraciones(db);
   if (pasoAplicado(db, id)) return { id, estado: 'omitida' };
+  const t0 = Date.now();
   try {
     const aplicar = () => {
       const resultado = fn();
@@ -150,9 +153,13 @@ export function ejecutarPasoMigracion(db, id, fn, { transaccional = true } = {})
       return resultado;
     };
     const resultado = transaccional ? conTransaccion(db, aplicar) : aplicar();
-    return { id, estado: resultado === false ? 'sin_condiciones' : 'aplicada', resultado };
+    const estado = resultado === false ? 'sin_condiciones' : 'aplicada';
+    if (estado === 'aplicada') {
+      log.info(`paso ${id} aplicado`, { duracion_ms: Date.now() - t0 });
+    }
+    return { id, estado, resultado };
   } catch (err) {
-    console.warn(`[migraciones] paso ${id} omitido: ${err?.message || err}`);
+    log.warn(`paso ${id} omitido: ${err?.message || err}`, { duracion_ms: Date.now() - t0 });
     return { id, estado: 'fallida', error: String(err?.message || err) };
   }
 }
@@ -1306,24 +1313,210 @@ export function backfillCentroTrabajoEtapas(db) {
  * booleanos (literales `IS TRUE`, defaults `true/false`).
  */
 export function convertirBooleanosNativos(db) {
-  let cambios = 0;
+  const t0 = Date.now();
+  const deseadas = new Map();
   for (const model of Object.values(MODELS)) {
     if (!model?.table || !model?.fields) continue;
-    if (!existeTabla(db, model.table)) continue;
     for (const [name, f] of Object.entries(model.fields)) {
       if (!f.boolean) continue;
-      const tipo = db.prepare(
-        "SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? AND column_name = ?",
-      ).get(model.table, name)?.data_type;
-      if (!tipo || String(tipo).toLowerCase() === 'boolean') continue;
-      db.exec(`ALTER TABLE "${model.table}" ALTER COLUMN "${name}" TYPE boolean USING (COALESCE("${name}" <> 0, false))`);
-      if (f.default !== undefined) {
-        const def = f.default === null ? 'NULL'
-          : (f.default === true || f.default === 1 || f.default === '1' || f.default === 'true') ? 'true' : 'false';
-        db.exec(`ALTER TABLE "${model.table}" ALTER COLUMN "${name}" SET DEFAULT ${def}`);
-      }
-      cambios += 1;
+      if (!deseadas.has(model.table)) deseadas.set(model.table, []);
+      deseadas.get(model.table).push([name, f]);
     }
+  }
+  if (!deseadas.size) return true;
+  const actuales = new Map();
+  for (const r of db.prepare(
+    "SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = current_schema()",
+  ).all()) {
+    actuales.set(`${r.table_name}.${r.column_name}`, String(r.data_type || '').toLowerCase());
+  }
+  let tablas = 0;
+  let columnas = 0;
+  let vistasBorradas = false;
+  for (const [tabla, campos] of deseadas) {
+    const pendientes = campos.filter(([name]) => {
+      const tipo = actuales.get(`${tabla}.${name}`);
+      return tipo && tipo !== 'boolean';
+    });
+    if (!pendientes.length) continue;
+    if (!vistasBorradas) {
+      for (const v of VIEWS) db.exec(`DROP VIEW IF EXISTS ${v.name} CASCADE`);
+      vistasBorradas = true;
+    }
+    // Una sola pasada ALTER TABLE por tabla (evita reescribirla por cada columna)
+    // y DROP DEFAULT previo para que defaults enteros 0/1 no frenen el cast.
+    const dropDefs = pendientes.map(([name]) => `ALTER COLUMN "${name}" DROP DEFAULT`);
+    const cambios = pendientes.map(([name]) => `ALTER COLUMN "${name}" TYPE boolean USING (COALESCE("${name}" <> 0, false))`);
+    const setDefs = [];
+    for (const [name, f] of pendientes) {
+      if (f.default === undefined) continue;
+      const def = f.default === null ? 'NULL'
+        : (f.default === true || f.default === 1 || f.default === '1' || f.default === 'true') ? 'true' : 'false';
+      setDefs.push(`ALTER COLUMN "${name}" SET DEFAULT ${def}`);
+    }
+    db.exec(`ALTER TABLE "${tabla}" ${[...dropDefs, ...cambios, ...setDefs].join(', ')}`);
+    tablas += 1;
+    columnas += pendientes.length;
+  }
+  if (columnas) {
+    log.info(`booleanos_nativos_pg: ${columnas} columnas en ${tablas} tablas`, { duracion_ms: Date.now() - t0 });
+  }
+  return true;
+}
+
+// Track E.1 (plan de optimizacion PG): indices declarados en modelos que duplican
+// exactamente un UNIQUE de la misma tabla o quedan cubiertos por su prefijo
+// izquierdo. Se retiran de los modelos y este paso los baja en bases existentes.
+const INDICES_REDUNDANTES = [
+  'idx_adjunto_versiones_adjunto',
+  'idx_indices_serie_fecha',
+  'idx_legal_concursos_expediente',
+  'idx_legal_libro_asientos_libro',
+  'idx_logistica_config_empresa',
+  'idx_taller_diligencias_contacto',
+  'idx_woo_ped_globales_tienda',
+  'idx_usuario_empresas_usr',
+  'idx_seriales_producto',
+  'idx_plt_impuestos_plt',
+  'idx_presupuesto_lineas_pres',
+  'idx_sellos_entidad',
+  'idx_caea_periodo',
+  'idx_diligencia_items_diligencia',
+  'idx_mensajes_reacciones_mensaje',
+  'idx_mensajes_encuesta_votos_encuesta',
+];
+
+function limpiarIndicesRedundantes(db) {
+  for (const nombre of INDICES_REDUNDANTES) {
+    db.exec(`DROP INDEX IF EXISTS ${nombre}`);
+  }
+  return true;
+}
+
+// Track E.3 (plan de optimizacion PG): las PK surrogate y las FK a PK pasan de
+// bigint a integer (nunca llegan a 2^31 filas); los ids externos quedan bigint.
+// Corre fuera de transaccion (miles de ALTERs): baja FKs y vistas, convierte
+// las columnas todavia bigint y las recrea. Re-ejecutable ante una corrida
+// interrumpida: solo convierte lo que sigue en bigint y no duplica constraints.
+function convertirPksFksAInteger(db) {
+  const t0 = Date.now();
+  const deseadas = [];
+  for (const model of Object.values(MODELS)) {
+    if (!model?.table) continue;
+    if (model.primaryKey !== false) deseadas.push([model.table, 'id']);
+    if (model.audit) deseadas.push([model.table, 'autor_id'], [model.table, 'actualizado_por_id']);
+    for (const [name, f] of Object.entries(model.fields || {})) {
+      if (f.primaryKey || f.references) deseadas.push([model.table, name]);
+    }
+  }
+  const esBigint = new Set(
+    db.prepare("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND data_type = 'bigint'").all()
+      .map((r) => `${r.table_name}.${r.column_name}`),
+  );
+  const porTabla = new Map();
+  let totalCols = 0;
+  for (const [tabla, columna] of deseadas) {
+    if (!esBigint.has(`${tabla}.${columna}`)) continue;
+    if (!porTabla.has(tabla)) porTabla.set(tabla, new Set());
+    if (!porTabla.get(tabla).has(columna)) {
+      porTabla.get(tabla).add(columna);
+      totalCols += 1;
+    }
+  }
+  if (!totalCols) return true;
+
+  const fks = db.prepare(
+    "SELECT con.conname AS nombre, rel.relname AS tabla, pg_get_constraintdef(con.oid) AS definicion "
+    + 'FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid '
+    + 'JOIN pg_namespace nsp ON nsp.oid = con.connamespace '
+    + "WHERE con.contype = 'f' AND nsp.nspname = current_schema()",
+  ).all();
+  for (const v of VIEWS) db.exec(`DROP VIEW IF EXISTS ${v.name} CASCADE`);
+
+  const fksPorTabla = new Map();
+  for (const fk of fks) {
+    if (!fksPorTabla.has(fk.tabla)) fksPorTabla.set(fk.tabla, []);
+    fksPorTabla.get(fk.tabla).push(fk);
+  }
+  for (const [tabla, lista] of fksPorTabla) {
+    const drops = lista.map((fk) => `DROP CONSTRAINT IF EXISTS "${fk.nombre}"`).join(', ');
+    db.exec(`ALTER TABLE "${tabla}" ${drops}`);
+  }
+  for (const [tabla, cols] of porTabla) {
+    const alters = [...cols].map((c) => `ALTER COLUMN "${c}" TYPE integer USING "${c}"::integer`).join(', ');
+    db.exec(`ALTER TABLE "${tabla}" ${alters}`);
+  }
+  const fksExistentes = new Set(
+    db.prepare(
+      'SELECT con.conname AS nombre FROM pg_constraint con '
+      + 'JOIN pg_namespace nsp ON nsp.oid = con.connamespace '
+      + "WHERE con.contype = 'f' AND nsp.nspname = current_schema()",
+    ).all().map((r) => r.nombre),
+  );
+  for (const [tabla, lista] of fksPorTabla) {
+    const adds = lista
+      .filter((fk) => !fksExistentes.has(fk.nombre))
+      .map((fk) => `ADD CONSTRAINT "${fk.nombre}" ${fk.definicion}`);
+    if (adds.length) db.exec(`ALTER TABLE "${tabla}" ${adds.join(', ')}`);
+  }
+  db.exec(buildSchemaSql([], VIEWS));
+  log.info(`pks_fks_integer: ${totalCols} columnas en ${porTabla.size} tablas, ${fks.length} FKs`, { duracion_ms: Date.now() - t0 });
+  return true;
+}
+
+// Track E.2 (plan de optimizacion PG): created_at/updated_at pasan de text a
+// timestamptz (8 bytes fijos en vez de 25-32). Las cadenas vacias de columnas
+// NOT NULL se completan con CURRENT_TIMESTAMP antes de convertir; el resto
+// usa NULLIF(col, '')::timestamptz. Fuera de transaccion (agrupado por tabla).
+function convertirTimestamps(db) {
+  const t0 = Date.now();
+  const columnas = db.prepare(
+    "SELECT c.table_name, c.column_name, c.is_nullable FROM information_schema.columns c "
+    + "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
+    + "WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE' "
+    + "AND c.data_type = 'text' AND c.column_name IN ('created_at', 'updated_at')",
+  ).all();
+  if (!columnas.length) return true;
+  const porTabla = new Map();
+  for (const col of columnas) {
+    if (!porTabla.has(col.table_name)) porTabla.set(col.table_name, []);
+    porTabla.get(col.table_name).push(col);
+  }
+  for (const v of VIEWS) db.exec(`DROP VIEW IF EXISTS ${v.name} CASCADE`);
+  for (const [tabla, cols] of porTabla) {
+    for (const col of cols) {
+      if (col.is_nullable === 'NO') {
+        db.exec(`UPDATE "${tabla}" SET "${col.column_name}" = CURRENT_TIMESTAMP WHERE "${col.column_name}" = ''`);
+      }
+    }
+    const alters = cols.flatMap((col) => [
+      `ALTER COLUMN "${col.column_name}" DROP DEFAULT`,
+      `ALTER COLUMN "${col.column_name}" TYPE timestamptz USING NULLIF("${col.column_name}", '')::timestamptz`,
+      `ALTER COLUMN "${col.column_name}" SET DEFAULT CURRENT_TIMESTAMP`,
+    ]).join(', ');
+    db.exec(`ALTER TABLE "${tabla}" ${alters}`);
+  }
+  db.exec(buildSchemaSql([], VIEWS));
+  log.info(`timestamps_timestamptz: ${columnas.length} columnas en ${porTabla.size} tablas`, { duracion_ms: Date.now() - t0 });
+  return true;
+}
+
+export function aplicarIndicesParcialesColas(db) {
+  // Track F: reemplaza índices completos de colas por índices parciales (solo
+  // filas pendientes/en curso/con error) y suma el índice parcial de reintentos SMTP.
+  const viejos = ['idx_export_jobs_estado', 'idx_print_jobs_emp_estado', 'idx_crm_outbox_estado'];
+  for (const nombre of viejos) {
+    db.exec(`DROP INDEX IF EXISTS ${nombre}`);
+  }
+  const parciales = [
+    ['export_jobs', "CREATE INDEX IF NOT EXISTS idx_export_jobs_activos ON export_jobs(empresa_id, estado, id) WHERE estado IN ('Pendiente', 'Procesando')"],
+    ['print_jobs', "CREATE INDEX IF NOT EXISTS idx_print_jobs_emp_activos ON print_jobs(empresa_id, estado, id) WHERE estado IN ('Pendiente', 'Imprimiendo', 'Error')"],
+    ['crm_outbox', "CREATE INDEX IF NOT EXISTS idx_crm_outbox_activos ON crm_outbox(empresa_id, estado, id) WHERE estado IN ('Queued', 'Failed', 'Uncertain')"],
+    ['mail_envios', 'CREATE INDEX IF NOT EXISTS idx_mail_envios_reintento ON mail_envios(empresa_id, proximo_reintento_at, id) WHERE pendiente_reintento = true'],
+  ];
+  for (const [tabla, ddl] of parciales) {
+    if (!existeTabla(db, tabla)) continue;
+    db.exec(ddl);
   }
   return true;
 }
@@ -1351,5 +1544,9 @@ export function runPostSchemaMigrations(db) {
   paso('backfill_codigo_requerimientos', () => backfillCodigoRequerimientos(db));
   paso('activar_formato_anio_secuencias', () => activarFormatoAnioSecuencias(db));
   paso('backfill_centro_trabajo_etapas', () => backfillCentroTrabajoEtapas(db));
+  paso('limpiar_indices_redundantes', () => limpiarIndicesRedundantes(db));
+  paso('pks_fks_integer', () => convertirPksFksAInteger(db), { transaccional: false });
+  paso('timestamps_timestamptz', () => convertirTimestamps(db), { transaccional: false });
+  paso('indices_parciales_colas', () => aplicarIndicesParcialesColas(db));
   return resultados;
 }

@@ -6,6 +6,7 @@ import {
   ESTADOS_OUTBOX_CRM,
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
+import { diaIso } from '../../../core/formatUtils.js';
 import { defaultCrmComunicacionesService } from './crmComunicacionesService.js';
 
 function diffDaysIso(fromIso, toIso) {
@@ -51,7 +52,7 @@ export class CrmAnalyticsService {
 
     // 1. Embudo de oportunidades y motivos de pérdida
     const ops = this.oportunidadRepo.query().all().filter((o) => {
-      const f = String(o.created_at || '').slice(0, 10);
+      const f = diaIso(o.created_at);
       if (desde && f && f < desde) return false;
       if (hasta && f && f > hasta) return false;
       return true;
@@ -180,7 +181,7 @@ export class CrmAnalyticsService {
   /** Conversión por campaña/origen: leads, ganados, monto ganado y tasa %. */
   getConversionPorCampana({ desde = null, hasta = null } = {}) {
     const ops = this.oportunidadRepo.query().all().filter((o) => {
-      const f = String(o.created_at || '').slice(0, 10);
+      const f = diaIso(o.created_at);
       if (desde && f && f < desde) return false;
       if (hasta && f && f > hasta) return false;
       return true;

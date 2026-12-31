@@ -64,7 +64,7 @@ export const ETIQUETAS_MODELS = {
       fecha_completado: { type: 'TEXT', default: '' },
     },
     indexes: [
-      { name: 'idx_print_jobs_emp_estado', columns: ['empresa_id', 'estado', 'id'] },
+      { name: 'idx_print_jobs_emp_activos', columns: ['empresa_id', 'estado', 'id'], where: "estado IN ('Pendiente', 'Imprimiendo', 'Error')" },
     ],
   },
 };

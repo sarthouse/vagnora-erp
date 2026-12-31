@@ -61,6 +61,10 @@ export class PgConnection {
     this._arrancando = true;
     this.worker = new Worker(new URL('./pgWorker.mjs', import.meta.url), {
       workerData: { ctrlSab: this.ctrlSab, bufSab: this.bufSab, connectionString, searchPathSchema },
+      // Evita heredar flags del proceso padre (p. ej. --input-type=module en
+      // node -e), que hacen morir al worker al instante sin poder reportarlo
+      // mientras el hilo principal bloquea en Atomics.wait.
+      execArgv: [],
     });
     this.worker.on('error', (err) => { this.errorWorker = err; });
     // Sin ref: el worker no debe impedir que el proceso salga cuando el

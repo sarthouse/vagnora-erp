@@ -467,13 +467,13 @@ export class BackupRestoreService {
       ? Math.max(0, (ahora - new Date(ultimoDrill.ejecutado_en).getTime()) / 3600000)
       : null;
 
-    const desde24h = new Date(ahora - 24 * 3600000).toISOString();
+    const desde24hMs = ahora - 24 * 3600000;
     let mailErrores24h = 0;
     try {
       mailErrores24h = this.mailEnvioRepo.query()
         .where('estado', 'Fallido')
         .all()
-        .filter((e) => String(e.creado_en || e.created_at || e.fecha || '') >= desde24h).length;
+        .filter((e) => new Date(e.creado_en || e.created_at || e.fecha || '').getTime() >= desde24hMs).length;
     } catch { mailErrores24h = 0; }
 
     let posPendientesCaE = 0;

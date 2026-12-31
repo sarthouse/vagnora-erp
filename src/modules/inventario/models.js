@@ -353,7 +353,6 @@ export const INVENTARIO_MODELS = {
     indexes: [
       { name: 'idx_seriales_estado', columns: ['estado'] },
       { name: 'idx_seriales_ubicacion', columns: ['ubicacion_id'] },
-      { name: 'idx_seriales_producto', columns: ['producto_id'] },
     ],
   },
 

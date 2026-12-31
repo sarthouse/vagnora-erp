@@ -96,8 +96,5 @@ export const FLOTAS_MODELS = {
       actualizado_en: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(empresa_id, proveedor)'],
-    indexes: [
-      { name: 'idx_logistica_config_empresa', columns: ['empresa_id', 'proveedor'] },
-    ],
   },
 };

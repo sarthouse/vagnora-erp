@@ -187,7 +187,7 @@ export const CRM_MODELS = {
     },
     indexes: [
       { name: 'idx_crm_outbox_idemp', columns: ['empresa_id', 'idempotency_key'], unique: true },
-      { name: 'idx_crm_outbox_estado', columns: ['empresa_id', 'estado', 'id'] },
+      { name: 'idx_crm_outbox_activos', columns: ['empresa_id', 'estado', 'id'], where: "estado IN ('Queued', 'Failed', 'Uncertain')" },
     ],
   },
   crm_conversaciones: {

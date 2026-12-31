@@ -52,9 +52,6 @@ export const AFIP_MODELS = {
       informado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       informado_fecha: { type: 'TEXT', default: '' },
     },
-    indexes: [
-      { name: 'idx_caea_periodo', columns: ['empresa_id', 'periodo', 'orden'] },
-    ],
     constraints: ['UNIQUE(empresa_id, periodo, orden, punto_venta_id)'],
   },
 

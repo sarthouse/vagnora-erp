@@ -27,7 +27,6 @@ export const VENTAS_MODELS = {
       ambito: { type: 'TEXT', notNull: true, default: 'venta', enum: ['venta', 'compra'] },
     },
     constraints: ['UNIQUE(plantilla_id, impuesto_id, ambito)'],
-    indexes: [{ name: 'idx_plt_impuestos_plt', columns: ['plantilla_id'] }],
   },
 
   ventas: {

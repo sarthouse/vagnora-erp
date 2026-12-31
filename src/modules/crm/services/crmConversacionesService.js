@@ -172,14 +172,14 @@ export class CrmConversacionesService {
       const msgs = this.mensajeRepo.query().whereIn('conversacion_id', ids).orderBy('id', 'ASC').all();
       for (const m of msgs) {
         ultimoPorConv.set(m.conversacion_id, m);
-        if (m.direccion === 'saliente') ultimoSalientePorConv.set(m.conversacion_id, String(m.sent_at || m.created_at || ''));
+        if (m.direccion === 'saliente') ultimoSalientePorConv.set(m.conversacion_id, new Date(m.sent_at || m.created_at).getTime());
       }
     }
     const ahora = Date.now();
     return rows.map((r) => {
       const ult = ultimoPorConv.get(r.id);
-      const ultSaliente = ultimoSalientePorConv.get(r.id) || '';
-      const sinResponder = Boolean(r.ultima_entrante_at && (!ultSaliente || String(r.ultima_entrante_at) > ultSaliente));
+      const ultSaliente = ultimoSalientePorConv.get(r.id) || 0;
+      const sinResponder = Boolean(r.ultima_entrante_at && (!ultSaliente || new Date(r.ultima_entrante_at).getTime() > ultSaliente));
       const esperaMinutos = sinResponder
         ? Math.max(0, Math.floor((ahora - new Date(r.ultima_entrante_at).getTime()) / 60000))
         : 0;
@@ -245,12 +245,12 @@ export class CrmConversacionesService {
     for (const m of msgs) {
       if (m.direccion !== 'entrante') continue;
       if (!primeraEntrantePorConv.has(m.conversacion_id)) {
-        primeraEntrantePorConv.set(m.conversacion_id, String(m.sent_at || m.created_at || ''));
+        primeraEntrantePorConv.set(m.conversacion_id, new Date(m.sent_at || m.created_at).getTime());
       }
     }
     const frtDe = (conv) => {
       if (!conv.primera_respuesta_at) return null;
-      const desdeTs = new Date(primeraEntrantePorConv.get(conv.id) || conv.ultima_entrante_at).getTime();
+      const desdeTs = primeraEntrantePorConv.get(conv.id) ?? new Date(conv.ultima_entrante_at).getTime();
       const hastaTs = new Date(conv.primera_respuesta_at).getTime();
       if (!Number.isFinite(desdeTs) || !Number.isFinite(hastaTs)) return null;
       return Math.max(0, Math.round(((hastaTs - desdeTs) / 60000) * 100) / 100);

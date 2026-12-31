@@ -199,7 +199,6 @@ export const MRP_MODELS = {
       cantidad: { type: 'REAL', notNull: true, default: 0 },
     },
     constraints: ['UNIQUE(presupuesto_id, producto_id)'],
-    indexes: [{ name: 'idx_presupuesto_lineas_pres', columns: ['presupuesto_id'] }],
   },
 
   presupuesto_items: {
@@ -348,7 +347,6 @@ export const MRP_MODELS = {
     },
     constraints: ['UNIQUE(empresa_id, entidad_tipo, entidad_id, payload_hash)'],
     indexes: [
-      { name: 'idx_sellos_entidad', columns: ['empresa_id', 'entidad_tipo', 'entidad_id'] },
       { name: 'idx_sellos_estado', columns: ['empresa_id', 'estado'] },
     ],
   },
