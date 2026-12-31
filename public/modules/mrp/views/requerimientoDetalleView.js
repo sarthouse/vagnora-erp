@@ -77,7 +77,9 @@ export async function renderRequerimientoDetalleView({ id }) {
       const c = (centros || []).find((x) => Number(x.contacto_id) === Number(t.taller_id));
       return c ? Number(c.capacidad_unidades_dia || 0) : null;
     };
-    const capTxtDe = (t) => {
+    // Devuelve un fragmento HTML (incluye un <a> interno): solo literales y
+    // valores fmtNum/Math.ceil, ningún dato de usuario sin escapar.
+    const renderCapacidadTxt = (t) => {
       const cap = capacidadDe(t);
       if (t.centro_trabajo_id) return cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(totalTarea(t) / cap)} días` : 'Sin límite de capacidad';
       if (!t.taller_id) return 'Sin taller';
@@ -157,7 +159,7 @@ export async function renderRequerimientoDetalleView({ id }) {
           if (bar) {
             bar.innerHTML = tareas.map((t, i) => {
               const tot = totalTarea(t);
-              const capTxt = capTxtDe(t);
+              const capTxt = renderCapacidadTxt(t);
               return `<div class="form-grid mb-sm">
                 <label><span>Tarea ${String.fromCharCode(65 + i)} — Lote</span><input type="text" class="rep-lote" data-i="${i}" value="${esc(t.lote)}" placeholder="Código de la orden" /></label>
                 <label><span>Taller</span><select class="rep-taller" data-i="${i}"><option value="">Sin taller por defecto</option>${(talleres || []).map((x) => `<option value="${x.id}" ${String(t.taller_id) === String(x.id) ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
@@ -257,7 +259,7 @@ export async function renderRequerimientoDetalleView({ id }) {
           // Totales y capacidad por tarea visibles sin re-renderizar (mantiene foco)
           el.querySelectorAll('.rep-cap').forEach((div, i) => {
             if (!tareas[i]) return;
-            div.innerHTML = `${capTxtDe(tareas[i])} · Total: <strong>${fmtNum(totalTarea(tareas[i]))}</strong>`;
+            div.innerHTML = `${renderCapacidadTxt(tareas[i])} · Total: <strong>${fmtNum(totalTarea(tareas[i]))}</strong>`;
           });
         };
 

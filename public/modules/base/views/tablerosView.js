@@ -70,7 +70,7 @@ export async function renderTablerosView() {
       host.innerHTML = `<h4>${titulo}</h4><p class="muted">No se pudo cargar: ${esc(widget.error)}</p>`;
       return;
     }
-    host.innerHTML = `<h4>${titulo}</h4><div class="bi-widget-cuerpo"></div>`;
+    host.innerHTML = `<h4>${esc(widget.titulo || 'Widget')}</h4><div class="bi-widget-cuerpo"></div>`;
     const cuerpo = host.querySelector('.bi-widget-cuerpo');
     if (widget.tipo === 'kpi') {
       renderKpiStrip(cuerpo, [{ label: widget.titulo || 'Valor', value: widget.valor === null || widget.valor === undefined ? '—' : fmtNum(widget.valor) }]);
@@ -115,7 +115,7 @@ export async function renderTablerosView() {
         detalle.innerHTML = '<p class="muted">Este tablero todavía no tiene widgets. Agregá el primero con el formulario de arriba.</p>';
         return;
       }
-      detalle.innerHTML = `<div class="bi-tablero-grid">${res.widgets.map((w, i) => `<div class="card bi-widget bi-span-${w.ancho || 6}" data-bi-widget="${i}"></div>`).join('')}</div>`;
+      detalle.innerHTML = `<div class="bi-tablero-grid">${res.widgets.map((w, i) => `<div class="card bi-widget bi-span-${Number(w.ancho) || 6}" data-bi-widget="${Number(i)}"></div>`).join('')}</div>`;
       res.widgets.forEach((w, i) => {
         const host = detalle.querySelector(`[data-bi-widget="${i}"]`);
         if (host) pintarWidget(host, w);
