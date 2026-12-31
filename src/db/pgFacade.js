@@ -75,9 +75,13 @@ export class PgConnection {
 
   esperarLibre() {
     const hasta = Date.now() + this.timeoutMs;
-    while (Atomics.load(this.ctrl, 0) !== 0) {
+    // Capturar el valor una sola vez: si se relee para Atomics.wait y el worker
+    // pasa a idle (0) entre la condición y el wait, el wait bloquea el timeout
+    // completo (nadie notifica: deadlock de ~200 ms por consulta esporádica).
+    let valor;
+    while ((valor = Atomics.load(this.ctrl, 0)) !== 0) {
       if (this.errorWorker) throw this.errorWorker;
-      if (Atomics.load(this.ctrl, 0) === 3) {
+      if (valor === 3) {
         // Error de arranque reportado por el worker vía buffer (su evento
         // 'error' no puede entregarse mientras bloqueamos en Atomics.wait).
         let mensaje = 'error de arranque del worker PG';
@@ -85,7 +89,7 @@ export class PgConnection {
         throw new Error(`Postgres: ${mensaje}`);
       }
       if (Date.now() > hasta) throw new Error('Postgres: timeout esperando al worker de conexión (revisá DATABASE_URL/PG* y que el servidor esté arriba)');
-      Atomics.wait(this.ctrl, 0, Atomics.load(this.ctrl, 0), 200);
+      Atomics.wait(this.ctrl, 0, valor, 200);
     }
   }
 
@@ -109,7 +113,12 @@ export class PgConnection {
     Atomics.store(this.ctrl, 2, 1);
     Atomics.notify(this.ctrl, 2);
     if (estado === 3 || salida.error) {
-      const err = new Error(salida.error || 'error desconocido de Postgres');
+      let mensaje = salida.error || 'error desconocido de Postgres';
+      // 23505 unique_violation: el texto PG ("duplicate key…"/"llave duplicada…")
+      // no contiene "UNIQUE" y la capa histórica lo detecta por mensaje.
+      if (salida.code === '23505' && !mensaje.includes('UNIQUE')) mensaje += ' (UNIQUE constraint)';
+      const err = new Error(mensaje);
+      if (salida.code) err.code = salida.code;
       err.sql = String(sql).slice(0, 300);
       throw err;
     }

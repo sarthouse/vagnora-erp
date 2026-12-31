@@ -77,10 +77,28 @@ for (;;) {
       }
       consulta = { name: nombre, text: sql, values: params };
     }
-    const res = await client.query(consulta);
+    let res;
+    try {
+      res = await client.query(consulta);
+    } catch (errConsulta) {
+      // Un ALTER TABLE posterior a la preparación invalida el plan cacheado
+      // ("cached plan must not change result type", típico de SELECT *):
+      // desalojar el statement y reintentar una vez sin nombre.
+      const esPlanCacheado = /cached plan must not change result type/i.test(String(errConsulta?.message || ''));
+      if (!esPlanCacheado || typeof consulta !== 'object' || !consulta?.name) throw errConsulta;
+      cachePreparadas.delete(sql);
+      try { await client.query(`DEALLOCATE "${consulta.name}"`); } catch { /* ya desalojado */ }
+      res = await client.query({ text: sql, values: params });
+    }
+    // DDL (ALTER/CREATE/DROP…): los planes nombrados sobre tablas afectadas
+    // quedan inválidos; desalojarlos para que se repreparen con el schema nuevo.
+    if (/^\s*(ALTER|CREATE|DROP|TRUNCATE)\b/i.test(String(sql))) {
+      cachePreparadas.clear();
+      try { await client.query('DEALLOCATE ALL'); } catch { /* best effort */ }
+    }
     const ultimo = Array.isArray(res) ? res[res.length - 1] : res;
     responder({ rows: ultimo.rows || [], rowCount: ultimo.rowCount ?? 0 });
   } catch (err) {
-    responder({ error: err instanceof Error ? err.message : String(err) });
+    responder({ error: err instanceof Error ? err.message : String(err), code: err?.code || null });
   }
 }

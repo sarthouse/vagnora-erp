@@ -3,7 +3,7 @@ import { convertirPlaceholders, expresionJsonSql, valorClaveJson } from '../db/d
 import { envolverStatement } from '../db/queryStats.js';
 
 const SAFE_IDENT = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
-const ALLOWED_OPS = new Set(['=', '!=', '<>', '<', '<=', '>', '>=', 'LIKE', 'NOT LIKE', 'IS', 'IS NOT']);
+const ALLOWED_OPS = new Set(['=', '!=', '<>', '<', '<=', '>', '>=', 'LIKE', 'NOT LIKE', 'ILIKE', 'NOT ILIKE', 'IS', 'IS NOT']);
 const SYSTEM_COLS = new Set(['id', 'created_at', 'updated_at', 'autor_id', 'autor_nombre', 'actualizado_por_id', 'actualizado_por_nombre']);
 
 function safeIdent(id) {
@@ -117,6 +117,10 @@ export class QueryBuilder {
     if (maybeVal === null && (op === 'IS' || op === 'IS NOT')) {
       return { clause: `${c} ${op} NULL`, params: [] };
     }
+    // LIKE en PG: exige texto a la izquierda (bigint ~~ unknown rompe) y distingue
+    // mayúsculas (SQLite no). PG es el único motor: castear a text e ILIKE siempre.
+    if (op === 'LIKE' || op === 'ILIKE') return { clause: `(${c})::text ILIKE ?`, params: [maybeVal] };
+    if (op === 'NOT LIKE' || op === 'NOT ILIKE') return { clause: `(${c})::text NOT ILIKE ?`, params: [maybeVal] };
     return { clause: `${c} ${op} ?`, params: [maybeVal] };
   }
 
@@ -226,7 +230,7 @@ export class QueryBuilder {
     const clean = String(term || '').trim();
     if (!clean || !Array.isArray(cols) || !cols.length) return this;
     const like = `%${clean}%`;
-    const parts = cols.map(c => `${this._safeCol(c)} LIKE ?`);
+    const parts = cols.map(c => `(${this._safeCol(c)})::text ILIKE ?`);
     this._wheres.push(`(${parts.join(' OR ')})`);
     for (let i = 0; i < cols.length; i++) this._params.push(like);
     return this;
