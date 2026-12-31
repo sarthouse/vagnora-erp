@@ -146,7 +146,7 @@ async function main() {
   const envOrCryptoUsesAes = srcFiles.some(f => f.endsWith('afipCrypto.js')) &&
     (await Promise.all(srcFiles.map(readSafe))).some(txt => /createCipheriv\s*\(\s*['"]aes-256-gcm['"]/i.test(txt));
   if (!envOrCryptoUsesAes) {
-    warnings.push('[Cifrado en Reposo] Secretos en SQLite (afip_private_key, smtp_pass, tokens Woo/MeLi/CRM) se guardan sin cifrado simétrico AES-256-GCM en reposo.');
+    warnings.push('[Cifrado en Reposo] Secretos en la base (afip_private_key, smtp_pass, tokens Woo/MeLi/CRM) se guardan sin cifrado simétrico AES-256-GCM en reposo.');
   }
 
   // 7. XSS en Frontend: innerHTML con interpolación sin esc() ni eval()

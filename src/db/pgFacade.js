@@ -2,16 +2,16 @@ import { Worker } from 'node:worker_threads';
 import { convertirPlaceholders } from './dialect.js';
 
 /**
- * Fachada síncrona de Postgres con la misma superficie que `node:sqlite`
+ * Fachada síncrona de Postgres con la misma superficie prepare/exec histórica
  * (prepare().get/all/run + exec), para que BaseRepository y los ~3.000 call
  * sites no cambien al activar DB_DRIVER=pg (Fase 1, §6). El hilo principal
  * bloquea en Atomics.wait mientras el worker (pgWorker.mjs) ejecuta.
  * - `?` se traduce a `$n` acá (la capa repo ya convierte; esto cubre el SQL
  *   directo de migraciones/servicios y es no-op si ya viene convertido).
- * - run() devuelve { changes, lastInsertRowid } como node:sqlite
+ * - run() devuelve { changes, lastInsertRowid } con la misma forma histórica
  *   (changes = rowCount; lastInsertRowid desde RETURNING id cuando viene).
  * - isTransaction refleja BEGIN/COMMIT/ROLLBACK ejecutados, igual que la
- *   propiedad homónima de DatabaseSync que usa BaseRepository.transaction().
+ *   propiedad homónima histórica que usa BaseRepository.transaction().
  */
 const BUF_BYTES = 32 * 1024 * 1024;
 const TIMEOUT_MS = 120_000;

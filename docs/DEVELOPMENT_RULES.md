@@ -96,6 +96,11 @@
       aceptada solo para la migración a PostgreSQL; no sumar otras) y registra la
       ejecución en `src/db/queryStats.js` (conteo por tipo, duración máxima y aviso `Consulta lenta` sobre
       `DB_SLOW_QUERY_MS`, default 200).
+    - **Motor único PostgreSQL:** prohibido reintroducir `node:sqlite`/`DatabaseSync` en `src/` (única
+      excepción: el lector de archivos de origen en `src/db/pgMigrateData.js`, que audita la Regla 1c);
+      `DB_DRIVER=sqlite` falla al configurar. El modo de instancia es `PG_DB_MODE` (`database` default |
+      `schema` para administrados sin `CREATE DATABASE`): crear/borrar instancias solo vía los helpers de
+      `src/db/connection.js`, y `pg_dump`/`psql` solo vía `src/db/pgDump.js` (nunca credenciales por argv).
 - **Uso de `QueryBuilder.insert/update/delete`**: en servicios de dominio, preferir siempre
   `BaseRepository.create/update/delete` para garantizar `validate()` contra `MODELS` y campos de auditoría
   (`actor`, `updated_at`); reservar `QueryBuilder.insert/update/delete` para operaciones internas de

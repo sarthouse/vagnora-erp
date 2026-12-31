@@ -161,7 +161,7 @@ function main() {
   });
 
   closeConnection(DB_NAME);
-  console.log(`Base demo "${DB_NAME}" lista en ./db/${DB_NAME}.sqlite`);
+  console.log(`Base demo "${DB_NAME}" lista (PostgreSQL)`);
   console.log('Usuario demo: admin / admin123');
   console.log(`Para iniciar con esta base: DEFAULT_DB=${DB_NAME} npm start`);
 }

@@ -118,7 +118,7 @@ function medir(tipo, sql, fn) {
   }
 }
 
-/** Envuelve el statement de node:sqlite registrando cada ejecución all/get/run. */
+/** Envuelve el statement de la fachada registrando cada ejecución all/get/run. */
 export function envolverStatement(stmt, sql = '') {
   if (!stmt || typeof stmt !== 'object') return stmt;
   return {
