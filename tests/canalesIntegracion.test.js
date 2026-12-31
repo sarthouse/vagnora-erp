@@ -59,7 +59,7 @@ test('Cliente único entre canales: el matcher encuentra por id externo, CUIT no
   });
 });
 
-test('Dedup declarativa (§29): la venta importada se encuentra por (fuente, clave externa)', async () => {
+test('Dedup declarativa: la venta importada se encuentra por (fuente, clave externa)', async () => {
   await withIsolatedDb(async () => {
     const contactoRepo = new BaseRepository({ model: MODELS.contactos });
     const ventaRepo = new BaseRepository({ model: MODELS.ventas });
@@ -78,7 +78,7 @@ test('Dedup declarativa (§29): la venta importada se encuentra por (fuente, cla
   });
 });
 
-test('Publicación unificada (§29): sin canales configurados no rompe ni inventa envíos', async () => {
+test('Publicación unificada: sin canales configurados no rompe ni inventa envíos', async () => {
   await withIsolatedDb(async () => {
     const vacio = await publicarProductoEnCanales([]);
     assert.deepEqual(vacio, { canales: [] });

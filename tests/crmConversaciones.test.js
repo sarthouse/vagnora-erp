@@ -187,7 +187,7 @@ test('Bot interno: los comandos de datos exigen el permiso de su pantalla', asyn
   });
 });
 
-test('Bot v2 (§15): ia ejecuta la herramienta de solo lectura con permiso y redacta con los datos reales', async () => {
+test('El bot ejecuta la herramienta de solo lectura con permiso y redacta con los datos reales', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'botv2', nombre: 'Bot V2', password: 'Password123!' });
     const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
@@ -270,7 +270,7 @@ test('Bot en canal: mencionarlo al principio ejecuta el comando y responde en el
   }, 'botcanal');
 });
 
-test('IA en hilo (§39): resumir y sugerir usan el canal real y no envían nada', async () => {
+test('IA en hilo: resumir y sugerir usan el canal real y no envían nada', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'iahilo', nombre: 'IA Hilo', password: 'Password123!' });
     const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };

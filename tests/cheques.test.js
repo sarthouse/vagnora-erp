@@ -14,7 +14,7 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 
-test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
+test('Cartera de cheques: métodos de cobro y pago según el tipo de cuenta', async (t) => {
   await withIsolatedDb(async (dbName) => {
     const TEST_DB = dbName;
 
@@ -154,7 +154,7 @@ test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
     });
   });
 
-  await t.test('Fase 2: createCobro, createPago (propio y endoso) y getFlujoProyectado integran cheques', () => {
+  await t.test('Cobro, pago propio y endoso integran cheques y alimentan el flujo proyectado', () => {
     runWithDatabase(TEST_DB, () => {
       const cliId = contactoSvc.createContacto({ nombre: 'Zapatería Sur', es_cliente: true });
       const provId = contactoSvc.createContacto({ nombre: 'Suelas SA', es_proveedor: true });

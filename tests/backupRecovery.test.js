@@ -133,7 +133,7 @@ test('Rutas: GET descargar sirve el ZIP del registro y POST restaurar-archivo cr
   });
 });
 
-test('Restore drills §27: ensayo real con evidencia, temporal borrada, objetivo mensual y alertas', async () => {
+test('Restore drills: ensayo real con evidencia, temporal borrada, objetivo mensual y alertas', async () => {
   await withIsolatedDb(async () => {
     const svc = new BackupRestoreService();
 

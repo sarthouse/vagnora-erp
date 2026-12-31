@@ -16,7 +16,7 @@ import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
  * detecta cualquier edición posterior de la fila histórica.
  */
 
-test('Auditoría §27: la cadena verifica tras operar y detecta una fila alterada', async () => {
+test('Auditoría: la cadena verifica tras operar y detecta una fila alterada', async () => {
   await withIsolatedDb(async () => {
     const cambiosRepo = new BaseRepository({ model: MODELS.entidad_cambios });
     const svc = new AuditoriaService({ cambiosRepo });

@@ -11,7 +11,7 @@ import { evaluarUmbralesOperativos } from '../src/modules/base/services/backupRe
  * no alerta (solo STUN público).
  */
 
-test('Salud TURN §39: responde, cae con alerta y sin configurar no alerta', async () => {
+test('Salud TURN: responde, cae con alerta y sin configurar no alerta', async () => {
   const envPrevio = process.env.TURN_URLS;
   const server = createSocket('udp4');
   await new Promise((resolve) => server.bind(0, '127.0.0.1', resolve));

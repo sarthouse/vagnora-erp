@@ -26,7 +26,7 @@ function crearProducto(codigo) {
   return productoRepo.query().where('plantilla_id', pltId).get();
 }
 
-test('§5: presupuesto desde portal scoped al contacto de sesión y conversión CRM preserva vendedor', async () => {
+test('Presupuesto desde portal scoped al contacto de sesión y conversión CRM preserva vendedor', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_r5', nombre: 'Admin R5', password: 'Password123!' });
     const comisionistaId = contactoSvc.createContacto({ nombre: 'Comisionista R5', es_proveedor: 1 });
@@ -66,7 +66,7 @@ test('§5: presupuesto desde portal scoped al contacto de sesión y conversión 
   });
 });
 
-test('§7b: fichaje portal entrada/salida con horas del día y bloqueo tras baja', async () => {
+test('Fichaje portal entrada/salida con horas del día y bloqueo tras baja', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_fich', nombre: 'Admin Fich', password: 'Password123!' });
     const empId = nominaSvc.createEmpleado({ nombre: 'Fichador', apellido: 'Test', cuil: '20-30123456-3', sueldo_basico: 300000 });
@@ -97,7 +97,7 @@ test('§7b: fichaje portal entrada/salida con horas del día y bloqueo tras baja
   });
 });
 
-test('§6: licencia salud/ART con siniestro y proyección de alta médica en calendario', async () => {
+test('Licencia salud/ART con siniestro y proyección de alta médica en calendario', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_art', nombre: 'Admin ART', password: 'Password123!' });
     const empId = nominaSvc.createEmpleado({ nombre: 'Salud', apellido: 'Test', cuil: '27-30123456-8', sueldo_basico: 300000, fecha_ingreso: '2020-01-01' });
@@ -121,7 +121,7 @@ test('§6: licencia salud/ART con siniestro y proyección de alta médica en cal
   });
 });
 
-test('§10: mensajería interna con aislamiento (tercero no lee mensajes ajenos)', async () => {
+test('Mensajería interna con aislamiento (tercero no lee mensajes ajenos)', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_msg', nombre: 'Admin Msg', password: 'Password123!' });
     const usuario2Id = authSvc.createUsuario({ username: 'destinatario2', nombre: 'Destino Dos', password: 'Password123!' });

@@ -27,7 +27,7 @@ function asegurarPlan(codigo, nombre, tipo, naturaleza) {
  * EECC (§26): el flujo de efectivo clasifica por contraparte y concilia
  * caja/bancos contra el mayor; cambios en el patrimonio cuadra por cuenta.
  */
-test('EECC §26: flujo de efectivo directo concilia y cambios en el patrimonio cuadra', async () => {
+test('EECC: flujo de efectivo directo concilia y cambios en el patrimonio cuadra', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente EECC', es_cliente: 1 });
     const cajaPlan = asegurarPlan('1.1.01', 'Caja Efectivo', 'activo', 'deudora');

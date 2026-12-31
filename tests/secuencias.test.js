@@ -25,7 +25,7 @@ function crearPvLibre(nombre) {
   return siguiente;
 }
 
-test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async (t) => {
+test('Secuencias: resolución canónica y avance atómico', async (t) => {
   await t.test('la vista previa no consume y dos reservas no repiten', () => withIsolatedDb(() => {
     const previa1 = getNextNumeroDocumento('cobro', 1, { advance: false });
     const previa2 = getNextNumeroDocumento('cobro', 1, { advance: false });
@@ -50,7 +50,7 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     assert.equal(faA2.siguiente, faA1.siguiente + 1);
   }, 'seq_afip'));
 
-  await t.test('Fase 4: el tipo legado sin código canónico ya no resuelve', () => withIsolatedDb(() => {
+  await t.test('El tipo legado sin código canónico ya no resuelve', () => withIsolatedDb(() => {
     assert.throws(
       () => getNextNumeroDocumento('venta_b', 1, { advance: false }),
       /Secuencia no configurada/,
@@ -93,14 +93,14 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     assert.match(despuesPv1.numero, /^RC\d{8}$/);
   }, 'seq_man'));
 
-  await t.test('Fase 2: el código INT de la vista previa resuelve a FX', () => withIsolatedDb(() => {
+  await t.test('El código INT de la vista previa resuelve a FX', () => withIsolatedDb(() => {
     const porInt = getNextNumeroDocumento('venta_x', 1, { advance: false, code: 'INT' });
     const porFx = getNextNumeroDocumento('venta_x', 1, { advance: false, code: 'FX' });
     assert.match(porInt.numero, /^FX-\d{8}$/, 'la interna numera sin PV');
     assert.equal(porInt.siguiente, porFx.siguiente);
   }, 'seq_int'));
 
-  await t.test('Fase 2: la venta interna sin número usa la serie canónica FX', () => withIsolatedDb(() => {
+  await t.test('La venta interna sin número usa la serie canónica FX', () => withIsolatedDb(() => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Secuencias', es_cliente: true });
     const sufijoUnico = `${Date.now()}${Math.floor(Math.random() * 100000)}`;
     const pltRes = prodSvc.createPlantilla({ nombre: `Insumo Secuencias ${sufijoUnico}`, codigo: `INS-SEC-${sufijoUnico}`, se_fabrica: false, se_compra: true, se_vende: true, costo: 100, precio: 200, udm: 'unidades' });
@@ -122,7 +122,7 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     assert.equal(n2, n1 + 1, 'las internas avanzan correlativas por la serie FX');
   }, 'seq_vint'));
 
-  await t.test('Fase 3: la base arranca consolidada y la consolidación es idempotente', () => withIsolatedDb((dbName) => {
+  await t.test('La base arranca consolidada y la consolidación es idempotente', () => withIsolatedDb((dbName) => {
     const seqs = listSecuencias();
     const legacyVenta = seqs.find(s => s.codigo === 'venta_b');
     assert.ok(legacyVenta, 'la fila legada queda como respaldo');

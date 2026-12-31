@@ -27,7 +27,7 @@ function crearProducto(codigo) {
   return productoRepo.query().where('plantilla_id', pltId).get();
 }
 
-test('§11 Fase 4: alertas de ausentismo reiterado y alta médica próxima', async () => {
+test('Alertas de ausentismo reiterado y alta médica próxima', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_alertas', nombre: 'Admin Alertas', password: 'Password123!' });
     const empId = nominaSvc.createEmpleado({ nombre: 'Ausente', apellido: 'Reiterado', cuil: '20-30123456-3', sueldo_basico: 300000, fecha_ingreso: '2020-01-01' });
@@ -48,7 +48,7 @@ test('§11 Fase 4: alertas de ausentismo reiterado y alta médica próxima', asy
   });
 });
 
-test('§8: webhook de leads crea contacto+oportunidad acotados y conversión por campaña agrupa', async () => {
+test('Webhook de leads crea contacto+oportunidad acotados y conversión por campaña agrupa', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_leads', nombre: 'Admin Leads', password: 'Password123!' });
     updateEmpresaConfig({ catalogo_publico_habilitado: 1, catalogo_slug: 'leads-test' });
@@ -80,7 +80,7 @@ test('§8: webhook de leads crea contacto+oportunidad acotados y conversión por
   });
 });
 
-test('§9: adaptadores Brevo/SendGrid/Twilio degradan sin credenciales y la config viaja cifrada', async () => {
+test('Adaptadores Brevo/SendGrid/Twilio degradan sin credenciales y la config viaja cifrada', async () => {
   const brevo = await new BrevoEmailAdapter({}).enviar({ para: 'a@b.com', asunto: 'x', cuerpo: 'y' });
   assert.equal(brevo.estado, 'no_configurado');
   const sendgrid = await new SendgridEmailAdapter({}).enviar({ para: 'a@b.com', asunto: 'x', cuerpo: 'y' });
@@ -103,7 +103,7 @@ test('§9: adaptadores Brevo/SendGrid/Twilio degradan sin credenciales y la conf
   });
 });
 
-test('§12 avanzado: push con QC no auto-confirma, pull por stock mínimo repone y tablero cuenta', async () => {
+test('Push con QC no auto-confirma, pull por stock mínimo repone y tablero cuenta', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_rutas2', nombre: 'Admin Rutas 2', password: 'Password123!' });
     const { registerDomainSubscribers } = await import('../src/modules/domainEvents.js');

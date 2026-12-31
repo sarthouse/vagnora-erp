@@ -18,7 +18,7 @@ import { ConversacionesService } from '../src/modules/mensajes/services/conversa
  * simulado por inyección (sin red).
  */
 
-test('BI §21: fuente de stock y pivote de dos dimensiones', async () => {
+test('BI: fuente de stock y pivote de dos dimensiones', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente BI', es_cliente: 1 });
     ventaSvc.createVenta({
@@ -52,7 +52,7 @@ test('BI §21: fuente de stock y pivote de dos dimensiones', async () => {
   });
 });
 
-test('Envíos §21: reporte por correo con CSV+PDF, una vez por slot, y degradación sin SMTP', async () => {
+test('Envíos: reporte por correo con CSV+PDF, una vez por slot, y degradación sin SMTP', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Envíos', es_cliente: 1 });
     ventaSvc.createVenta({
@@ -125,7 +125,7 @@ test('Envíos §21: reporte por correo con CSV+PDF, una vez por slot, y degradac
   });
 });
 
-test('Envíos §21: resumen del dueño compone ventas, cheques y stock crítico', async () => {
+test('Envíos: resumen del dueño compone ventas, cheques y stock crítico', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Resumen', telefono: '11 5555-1234', es_cliente: 1 });
     ventaSvc.createVenta({
@@ -155,7 +155,7 @@ test('Envíos §21: resumen del dueño compone ventas, cheques y stock crítico'
   });
 });
 
-test('Bot §21: reporte/tablero <nombre> ejecutan lo guardado y adjuntan SVG', async () => {
+test('Bot: reporte/tablero <nombre> ejecutan lo guardado y adjuntan SVG', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'botbi', nombre: 'Bot BI', password: 'Password123!' });
     const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };

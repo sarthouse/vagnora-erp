@@ -1319,7 +1319,7 @@ test('Mercado Pago: quitar el link de pago limpia la venta y es idempotente', as
   });
 });
 
-test('Mercado Pago §9 ítem 6: la cuenta vinculada debe ser billetera activa de la empresa', async () => {
+test('Mercado Pago: la cuenta vinculada debe ser billetera activa de la empresa', async () => {
   await withIsolatedDb(async () => {
     const cuentasRepo = new BaseRepository({ model: MODELS.cuentas });
     const bancoId = cuentasRepo.create({ nombre: 'Banco Común Test', tipo: 'banco' });

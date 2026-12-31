@@ -30,7 +30,7 @@ const reqFalso = (cookie = '') => ({
 
 // ── Bloque 1 · §7a Accesos de usuarios ──
 
-test('§7a: login_ok/fallido/logout/cambio_empresa quedan registrados sin guardar la contrasena', async () => {
+test('El login exitoso y fallido, el logout y el cambio de empresa quedan registrados sin guardar la contrasena', async () => {
   await withIsolatedDb(async () => {
     authSvc.setupInitialAdmin({ username: 'admin_acc', nombre: 'Admin Acc', password: 'Password123!' });
     const uid = authSvc.createUsuario({
@@ -110,7 +110,7 @@ const venderConDescuento = (ctx, descuentoPct, user) => posSvc.procesarVentaPos(
   pagos: [{ cuenta_id: ctx.cajaId, metodo: 'Efectivo', monto: Math.round(10000 * (1 - descuentoPct / 100)) }],
 }, user);
 
-test('§14 POS: descuento dentro del tope del grupo se permite y por encima se rechaza con 403', async () => {
+test('POS: descuento dentro del tope del grupo se permite y por encima se rechaza con 403', async () => {
   await withIsolatedDb(async () => {
     const ctx = setupPosConGrupo(10);
     const uidCajero = authSvc.createUsuario({
@@ -136,7 +136,7 @@ test('§14 POS: descuento dentro del tope del grupo se permite y por encima se r
   });
 });
 
-test('§14 POS: sin tope de grupo usa el default de empresa; admin/supervisor sin tope', async () => {
+test('POS: sin tope de grupo usa el default de empresa; admin/supervisor sin tope', async () => {
   await withIsolatedDb(async () => {
     const ctx = setupPosConGrupo(null);
     const svc = posSvc.defaultPosService;
@@ -172,7 +172,7 @@ function setupPortalPedido() {
   return { pltId, prod, ctoId, ctoOtroId, userA, userB };
 }
 
-test('§5 Portal: el cliente crea un pedido en Solicitado y solo ve los suyos', async () => {
+test('Portal: el cliente crea un pedido en Solicitado y solo ve los suyos', async () => {
   await withIsolatedDb(async () => {
     const { pltId, prod, ctoId, ctoOtroId, userA, userB } = setupPortalPedido();
 
@@ -212,7 +212,7 @@ function setupPortalPedidoPlantillaAjena(plantillaPropiaId) {
   return prod.id;
 }
 
-test('§5 Portal: Mis remitos lista operaciones propias con etiqueta y excluye ajustes', async () => {
+test('Portal: Mis remitos lista operaciones propias con etiqueta y excluye ajustes', async () => {
   await withIsolatedDb(async () => {
     const { ctoId, userA, userB, prod } = setupPortalPedido();
     const ubiId = ubicacionRepo.create({ codigo: 'LOC-PORTAL', nombre: 'Local Portal', tipo: 'interna' });

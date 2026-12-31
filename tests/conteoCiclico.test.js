@@ -14,7 +14,7 @@ import {
  * ahí ajusta stock (operación de ajuste), sin tocar stock antes.
  */
 
-test('Conteo §35: snapshot, carga parcial, aprobación ajusta y cancelar no mueve', async () => {
+test('Conteo: snapshot, carga parcial, aprobación ajusta y cancelar no mueve', async () => {
   await withIsolatedDb(async () => {
     const pltId = prodSvc.createPlantilla({
       nombre: 'Producto Conteo', tipo: 'almacenable', categoria: 'Varios', udm: 'unidades',

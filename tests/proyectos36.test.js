@@ -18,7 +18,7 @@ function asegurarPlan(codigo, nombre, tipo, naturaleza) {
   return planRepo.findById(planRepo.create({ codigo, nombre, tipo, naturaleza, imputable: 1, activo: 1 }));
 }
 
-test('§36 Presupuesto vs. real por proyecto: centro de costo conecta presupuestos_cc con la ficha', async () => {
+test('Presupuesto vs. real por proyecto: centro de costo conecta presupuestos_cc con la ficha', async () => {
   await withIsolatedDb(async () => {
     const egreso = asegurarPlan('5.9.36', 'Gasto Proyecto Test', 'egreso', 'deudora');
     const caja = asegurarPlan('1.9.36', 'Caja Proyecto Test', 'activo', 'deudora');
@@ -81,7 +81,7 @@ test('§36 Presupuesto vs. real por proyecto: centro de costo conecta presupuest
   });
 });
 
-test('§36 Plantillas de proyecto: instancian proyecto con hitos, tareas y documentos base en fechas relativas', async () => {
+test('Plantillas de proyecto: instancian proyecto con hitos, tareas y documentos base en fechas relativas', async () => {
   await withIsolatedDb(async () => {
     const plt = proyectos.createPlantillaProyecto({
       nombre: 'Implementación tipo',
@@ -120,7 +120,7 @@ test('§36 Plantillas de proyecto: instancian proyecto con hitos, tareas y docum
   });
 });
 
-test('§31 Tareas periódicas: al completarse nace la siguiente de la serie; sin recurrencia no nace nada', async () => {
+test('Tareas periódicas: al completarse nace la siguiente de la serie; sin recurrencia no nace nada', async () => {
   await withIsolatedDb(async () => {
     const tId = tareasSvc.createTarea({
       titulo: 'Revisar stock bajo', fecha_inicio: '2026-01-05', fecha_vencimiento: '2026-01-05', recurrencia: 'semanal',
@@ -145,7 +145,7 @@ test('§31 Tareas periódicas: al completarse nace la siguiente de la serie; sin
   });
 });
 
-test('§36.4 Resumen automático por proyecto: tipo de envío nuevo con avance y vencimientos', async () => {
+test('Resumen automático por proyecto: tipo de envío nuevo con avance y vencimientos', async () => {
   await withIsolatedDb(async () => {
     const proyectoId = proyectos.createProyecto({ nombre: 'Proyecto Resumen', fecha_inicio: '2026-01-01' });
     const envio = envios.crearEnvio({

@@ -425,7 +425,7 @@ test('WooCommerce omite clientes no compradores (Fluent Affiliate) en importarCl
 });
 
 
-test('WooCommerce Fase 1: corte histórico, modo mock ACID, desglose IVA fiscal y WOO_PEDIDO_SM', async () => {
+test('WooCommerce: corte histórico, modo mock ACID, desglose IVA fiscal y WOO_PEDIDO_SM', async () => {
   const { WOO_PEDIDO_SM, ESTADOS_WOO_PEDIDO } = await import('../src/core/stateMachine.js');
   assert.equal(WOO_PEDIDO_SM.canTransition(ESTADOS_WOO_PEDIDO.PROCESSING, ESTADOS_WOO_PEDIDO.COMPLETED), true);
   assert.equal(WOO_PEDIDO_SM.canTransition(ESTADOS_WOO_PEDIDO.REFUNDED, ESTADOS_WOO_PEDIDO.PROCESSING), false);
@@ -520,7 +520,7 @@ test('WooCommerce Fase 1: corte histórico, modo mock ACID, desglose IVA fiscal 
 });
 
 
-test('WooCommerce Fase 2: stock_futuro en v_productos, woo_backorders, abastecimiento producción y retry de errores', async () => {
+test('WooCommerce: stock_futuro en v_productos, woo_backorders, abastecimiento producción y retry de errores', async () => {
   const { domainBus } = await import('../src/core/eventBus.js');
   const { dispararAbastecimientoVenta } = await import('../src/modules/ventas/services/ventaEfectosHelper.js');
 
@@ -644,7 +644,7 @@ test('WooCommerce Fase 2: stock_futuro en v_productos, woo_backorders, abastecim
 });
 
 
-test('WooCommerce Fase 3: analítica, detalle pedido + WOO_PEDIDO_SM, importarProductoDesdeWoo y exportar variable', async () => {
+test('WooCommerce: analítica, detalle pedido + WOO_PEDIDO_SM, importarProductoDesdeWoo y exportar variable', async () => {
   await withIsolatedDb(async () => {
     wooSvc.saveWooConfig({
       store_url: 'https://tienda.ejemplo.com',
@@ -776,7 +776,7 @@ test('WooCommerce Fase 3: analítica, detalle pedido + WOO_PEDIDO_SM, importarPr
 });
 
 
-test('WooCommerce Fase 3b: vincularProductoWoo, getWooProductoDetalle y updateProducto woo_backorders', async () => {
+test('WooCommerce: vincularProductoWoo, getWooProductoDetalle y updateProducto woo_backorders', async () => {
   await withIsolatedDb(() => {
     const pltId = prodSvc.createPlantilla({ nombre: 'Bota Manual', codigo: 'BOT-MAN', tipo: 'almacenable' });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();

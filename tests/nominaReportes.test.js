@@ -58,7 +58,7 @@ function crearConcepto(codigoInterno, codigoLsd) {
   });
 }
 
-test('§11 LSD consolidado: una sola cabecera 01 con los registros 02/03/04 de todas las liquidaciones del periodo', async () => {
+test('Libreta de sueldos digital consolidada: una sola cabecera 01 con los registros 02/03/04 de todas las liquidaciones del periodo', async () => {
   await withIsolatedDb(async () => {
     const conceptoSueldo = crearConcepto('SUELDO', '110000');
     const empA = crearEmpleado({ apellido: 'Paz', nombre: 'Ana', legajo: 'LEG-101', cuil: '27123456789', cbu: CBU_VALIDO });
@@ -87,7 +87,7 @@ test('§11 LSD consolidado: una sola cabecera 01 con los registros 02/03/04 de t
   });
 });
 
-test('§11 Archivo bancario: solo CBU valido de 22 digitos, excluidos reportados y suma que cuadra', async () => {
+test('Archivo bancario: solo CBU valido de 22 digitos, excluidos reportados y suma que cuadra', async () => {
   await withIsolatedDb(async () => {
     const empOk = crearEmpleado({ apellido: 'Paz', nombre: 'Ana', legajo: 'LEG-201', cuil: '27123456789', cbu: CBU_VALIDO });
     const empSinCbu = crearEmpleado({ apellido: 'Lopez', nombre: 'María', legajo: 'LEG-202', cuil: '27222222229', cbu: '123' });
@@ -125,7 +125,7 @@ test('§11 Archivo bancario: solo CBU valido de 22 digitos, excluidos reportados
   });
 });
 
-test('§11 F.931: consolidado CSV y PDF consistentes con el papel de trabajo por liquidacion', async () => {
+test('F.931: consolidado CSV y PDF consistentes con el papel de trabajo por liquidacion', async () => {
   await withIsolatedDb(async () => {
     const conceptoSueldo = crearConcepto('SUELDO', '110000');
     const conceptoJub = crearConcepto('JUBILACION', '810001');

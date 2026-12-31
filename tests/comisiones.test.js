@@ -28,7 +28,7 @@ const productoRepo = new BaseRepository({ model: MODELS.productos });
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 
-test('Comisiones Fase 5: vínculo unificado Contacto <-> Usuario <-> Empleado, cálculo por regla, NC y liquidación dual', async () => {
+test('Comisiones: vínculo unificado Contacto <-> Usuario <-> Empleado, cálculo por regla, NC y liquidación dual', async () => {
   await withIsolatedDb(() => {
     const usrId = usuarioRepo.create({
       username: 'vendedor1',
@@ -162,7 +162,7 @@ test('Comisiones Fase 5: vínculo unificado Contacto <-> Usuario <-> Empleado, c
   });
 });
 
-test('Comisiones Fase 5: disparo automático en domainEvents al confirmar venta', async () => {
+test('Comisiones: disparo automático en domainEvents al confirmar venta', async () => {
   await withIsolatedDb(() => {
     registerDomainSubscribers();
     const usrId = usuarioRepo.create({

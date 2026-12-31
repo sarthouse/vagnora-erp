@@ -24,7 +24,7 @@ function asegurarPlan(codigo, nombre, tipo, naturaleza) {
   return planRepo.findById(planRepo.create({ codigo, nombre, tipo, naturaleza, imputable: 1, activo: 1 }));
 }
 
-test('Alertas §32: desvío sobre el umbral se detecta; umbral 0 nunca alerta', async () => {
+test('Alertas: desvío sobre el umbral se detecta; umbral 0 nunca alerta', async () => {
   await withIsolatedDb(async () => {
     const egreso = asegurarPlan('5.9.01', 'Gasto Alerta Test', 'egreso', 'deudora');
     const caja = asegurarPlan('1.9.01', 'Caja Alerta Test', 'activo', 'deudora');

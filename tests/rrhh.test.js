@@ -780,7 +780,7 @@ test('Nómina: solicitar firma de recibo crea el enlace en documento_firmas y fi
   });
 });
 
-test('Nómina §11: costo laboral del período (bruto + contribuciones + SAC + vacaciones) y ausentismo', async () => {
+test('Nómina: costo laboral del período (bruto + contribuciones + SAC + vacaciones) y ausentismo', async () => {
   await withIsolatedDb(async () => {
     const empId = nominaSvc.createEmpleado({
       legajo: 'CL-01', apellido: 'Sosa', nombre: 'Clara', cuil: '27222222228',
@@ -818,7 +818,7 @@ test('Nómina §11: costo laboral del período (bruto + contribuciones + SAC + v
   });
 });
 
-test('Nómina §11: vencimiento legal del empleado aparece en el calendario unificado', async () => {
+test('Nómina: vencimiento legal del empleado aparece en el calendario unificado', async () => {
   await withIsolatedDb(async () => {
     const { ProyectoEventoService } = await import('../src/modules/proyectos/services/eventoService.js');
     const empId = nominaSvc.createEmpleado({

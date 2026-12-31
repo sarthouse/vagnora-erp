@@ -11,7 +11,7 @@ import { OrdenCompraService } from '../src/modules/compras/services/ordenCompraS
  * Pendiente Aprobación. Sin umbral (0), el circuito no cambia.
  */
 
-test('Aprobación OC §33: umbral, pendiente sin permiso fino y aprobación con permiso', async () => {
+test('Aprobación OC: umbral, pendiente sin permiso fino y aprobación con permiso', async () => {
   await withIsolatedDb(async () => {
     const provId = contactoSvc.createContacto({ nombre: 'Proveedor OC', es_proveedor: 1 });
     const sinPermiso = { id: 2, empresa_id: 1, es_admin: false, permisos: ['compras.editar'] };

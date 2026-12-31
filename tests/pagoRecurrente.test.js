@@ -26,7 +26,7 @@ function asegurarPlan(codigo, nombre, tipo, naturaleza) {
  * cancelando la cuenta por pagar acreditada. Sin la opción, no paga nada.
  */
 
-test('Pago recurrente §32: confirmar crea el pago una sola vez; sin opción no paga', async () => {
+test('Pago recurrente: confirmar crea el pago una sola vez; sin opción no paga', async () => {
   await withIsolatedDb(async () => {
     const egreso = asegurarPlan('5.9.11', 'Gasto Recurrente Test', 'egreso', 'deudora');
     const porPagar = asegurarPlan('2.9.11', 'Por Pagar Recurrente', 'pasivo', 'acreedora');

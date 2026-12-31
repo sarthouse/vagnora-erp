@@ -130,7 +130,7 @@ test('Etiquetas: CRUD de plantillas con aislamiento multiempresa y resolución p
   });
 });
 
-test('Etiquetas Fase 6: presets con/sin precio, lista_precio_id, ubicacion y stock_quant', async () => {
+test('Etiquetas: presets con/sin precio, lista_precio_id, ubicacion y stock_quant', async () => {
   await withIsolatedDb(async () => {
     const presets = labelSvc.getPresetLabelTemplates();
     assert.ok(presets.some((p) => p.key === 'gondola_con_precio'));

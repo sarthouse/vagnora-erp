@@ -166,7 +166,7 @@ test('Proyectos: aislamiento multiempresa de proyectos, hitos y partes de horas'
   });
 });
 
-test('Proyectos Fase 2: eventos de calendario, validaciones y calendario unificado (eventos + hitos + tareas)', async () => {
+test('Proyectos: eventos de calendario, validaciones y calendario unificado (eventos + hitos + tareas)', async () => {
   await withIsolatedDb(() => {
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
     const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111111', condicion_iva: 'responsable_inscripto', activa: 1 });
@@ -200,7 +200,7 @@ test('Proyectos Fase 2: eventos de calendario, validaciones y calendario unifica
   });
 });
 
-test('Proyectos Fase 3: documentos wiki, snapshot de métricas, sanitización HTML y exportación PDF', async () => {
+test('Proyectos: documentos wiki, snapshot de métricas, sanitización HTML y exportación PDF', async () => {
   await withIsolatedDb(() => {
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
     const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111111', condicion_iva: 'responsable_inscripto', activa: 1 });
@@ -234,7 +234,7 @@ test('Proyectos Fase 3: documentos wiki, snapshot de métricas, sanitización HT
   });
 });
 
-test('Proyectos Fase 4: formulaEngine seguro (sin eval) y ProyectoHojaService con CSV y multiempresa', async () => {
+test('Proyectos: formulaEngine seguro (sin eval) y ProyectoHojaService con CSV y multiempresa', async () => {
   const out = evaluateGrid([
     [10, 2, '=A1*B1'],
     [20, 3, '=A2*B2'],
@@ -316,7 +316,7 @@ test('Proyectos Fase 4: formulaEngine seguro (sin eval) y ProyectoHojaService co
   });
 });
 
-test('Proyectos Fase 5: tableros personalizados, métricas de productividad de equipo y aislamiento multiempresa', async () => {
+test('Proyectos: tableros personalizados, métricas de productividad de equipo y aislamiento multiempresa', async () => {
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_tb', nombre: 'Admin Tablero', password: 'Password123!' });
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
@@ -391,7 +391,7 @@ test('Proyectos tableros: configuración por bloque respetada, compartir y princ
   });
 });
 
-test('Proyectos Fase 6: vínculo Usuario->Contacto, firma electrónica (Ley 25.506), integridad SHA-256, portal externo y PDF', async () => {
+test('Proyectos: vínculo Usuario->Contacto, firma electrónica (Ley 25.506), integridad SHA-256, portal externo y PDF', async () => {
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_firma', nombre: 'Admin Firma', password: 'Password123!' });
     const uid = authSvc.createUsuario({
@@ -445,7 +445,7 @@ test('Proyectos Fase 6: vínculo Usuario->Contacto, firma electrónica (Ley 25.5
   });
 });
 
-test('Proyectos Fase 7: CRM Ganado crea proyecto, facturar horas crea venta Borrador y orden.atrasada crea tarea', async () => {
+test('Proyectos: CRM Ganado crea proyecto, facturar horas crea venta Borrador y orden.atrasada crea tarea', async () => {
   registerDomainSubscribers();
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_int', nombre: 'Admin Int', password: 'Password123!' });
@@ -483,7 +483,7 @@ test('Proyectos Fase 7: CRM Ganado crea proyecto, facturar horas crea venta Borr
   });
 });
 
-test('Proyectos Fase 5 CCT: presupuesto por escala y facturación de horas con tarifa CCT del período', async () => {
+test('Proyectos CCT: presupuesto por escala y facturación de horas con tarifa CCT del período', async () => {
   registerDomainSubscribers();
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_cct_pry', nombre: 'Admin CCT Pry', password: 'Password123!' });
@@ -539,7 +539,7 @@ test('Proyectos Fase 5 CCT: presupuesto por escala y facturación de horas con t
   });
 });
 
-test('Proyectos Fase 9: expedientes jerárquicos, ensamblado de plantillas/cláusulas, CONTRATO_SM, alertas y facturación', async () => {
+test('Proyectos: expedientes jerárquicos, ensamblado de plantillas/cláusulas, CONTRATO_SM, alertas y facturación', async () => {
   registerDomainSubscribers();
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_ctr', nombre: 'Admin Ctr', password: 'Password123!' });

@@ -13,7 +13,7 @@ import { evaluarUmbralesOperativos } from '../src/modules/base/services/backupRe
  * CUIT contra la tabla anual cargada; el estado operativo la alerta.
  */
 
-test('Calendario fiscal §32: próximos por terminación, upsert anual y alerta operativa', async () => {
+test('Calendario fiscal: próximos por terminación, upsert anual y alerta operativa', async () => {
   await withIsolatedDb(async () => {
     assert.equal(terminacionCuit('20-12345678-9'), 9);
     assert.equal(terminacionCuit(''), null);

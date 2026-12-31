@@ -22,7 +22,7 @@ const productoRepo = new BaseRepository({ model: MODELS.productos });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
 
-test('§14: precedencia producto > canal > empresa en puedeVenderSinStock', () => {
+test('Precedencia producto > canal > empresa en puedeVenderSinStock', () => {
   const bloqueaGlobal = { pos_bloquear_sin_stock: 1, venta_sin_stock_canales_json: '{}' };
   const permiteGlobal = { pos_bloquear_sin_stock: 0, venta_sin_stock_canales_json: '{}' };
   // Producto manda sobre todo.
@@ -39,7 +39,7 @@ test('§14: precedencia producto > canal > empresa en puedeVenderSinStock', () =
   assert.equal(puedeVenderSinStock({ producto: null, canal: 'ventas', empresaConfig: bloqueaGlobal }), true);
 });
 
-test('§14: procesarVentaPos respeta bloqueo/permitido por producto sobre la regla de empresa', async () => {
+test('procesarVentaPos respeta bloqueo/permitido por producto sobre la regla de empresa', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_sinstock', nombre: 'Admin Sin Stock', password: 'Password123!' });
     // Empresa permite vender sin stock en POS.
@@ -79,7 +79,7 @@ test('§14: procesarVentaPos respeta bloqueo/permitido por producto sobre la reg
   });
 });
 
-test('§15: ensayo de restore plano y cifrado con verificación ok, limpieza y error ante corrupto', async () => {
+test('Ensayo de restore plano y cifrado con verificación ok, limpieza y error ante corrupto', async () => {
   await withIsolatedDb(async () => {
     const { buffer: zip } = defaultDriveBackupService.generarBackupLocal({ user: { id: 1 } });
     const svc = new BackupRestoreService({ secret: 'secreto-de-prueba' });
@@ -105,7 +105,7 @@ test('§15: ensayo de restore plano y cifrado con verificación ok, limpieza y e
   });
 });
 
-test('§15: umbrales operativos disparan alertas al superarlos', async () => {
+test('Umbrales operativos disparan alertas al superarlos', async () => {
   const alertas = evaluarUmbralesOperativos(
     { ultimoBackupHoras: 50, mailErrores24h: 9, posPendientesCaE: 2, walMb: 80 },
     { alerta_backup_horas: 36, alerta_mail_errores: 5, alerta_wal_mb: 50 },

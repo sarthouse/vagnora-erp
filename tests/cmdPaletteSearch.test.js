@@ -15,14 +15,14 @@ import { listEmpleados } from '../src/modules/rrhh/services/nominaService.js';
 
 const defDe = (tipo) => TIPOS_BUSQUEDA_PALETA.find((t) => t.tipo === tipo);
 
-test('Paleta §13: tiposPermitidos filtra por permiso de lectura', () => {
+test('Paleta: tiposPermitidos filtra por permiso de lectura', () => {
   const permitidos = tiposPermitidos((p) => ['contactos.ver', 'ventas.ver'].includes(p)).map((t) => t.tipo);
   assert.deepEqual(permitidos, ['contactos', 'ventas']);
   assert.equal(tiposPermitidos(undefined).length, 6, 'sin helper de permisos se consultan todos y se degrada');
   assert.equal(tiposPermitidos(() => { throw new Error('sin sesión'); }).length, 0);
 });
 
-test('Paleta §13: mapeo de resultados por tipo (rotulo, subtitulo y destino)', () => {
+test('Paleta: mapeo de resultados por tipo (rotulo, subtitulo y destino)', () => {
   const fmt = (n) => `$ ${n}`;
   const contacto = mapearGrupoResultados(defDe('contactos'), { items: [{ id: 3, nombre: 'Ana Paz', cuit: '20-1', email: 'a@b.c' }] }, { fmtTotal: fmt })[0];
   assert.equal(contacto.label, 'Ana Paz');
@@ -44,7 +44,7 @@ test('Paleta §13: mapeo de resultados por tipo (rotulo, subtitulo y destino)', 
   assert.deepEqual(extraerItems({ data: [1] }), [1]);
 });
 
-test('Paleta §13: producto exacto por SKU/codigo de barras va primero', () => {
+test('Paleta: producto exacto por SKU/codigo de barras va primero', () => {
   const items = mapearGrupoResultados(defDe('productos'), [
     { id: 1, nombre: 'Bota', sku: 'OTRO', plantilla_id: 10 },
     { id: 2, nombre: 'Bota Cuero', sku: 'BOTA-40', plantilla_id: 11 },

@@ -10,7 +10,7 @@ import { defaultLegalService as legal } from '../src/modules/legal/services/lega
 import * as authSvc from '../src/modules/base/services/authService.js';
 import { defaultCarpetaExpedienteService as carpetas } from '../src/modules/proyectos/services/contratoService.js';
 
-test('§37 Formato OFICIO: tamaño legal 216×343 disponible en el motor de impresión', () => {
+test('Formato OFICIO: tamaño legal 216×343 disponible en el motor de impresión', () => {
   assert.deepEqual(
     { w: PAGE_SIZES_MM.oficio.w, h: PAGE_SIZES_MM.oficio.h },
     { w: 216, h: 343 },
@@ -19,7 +19,7 @@ test('§37 Formato OFICIO: tamaño legal 216×343 disponible en el motor de impr
   assert.equal(PdfTheme.getPageSpec('oficio').w, 216);
 });
 
-test('§37 Vencimientos de contratos: Vigente→Por Vencer→Vencido con fecha inyectada', async () => {
+test('Vencimientos de contratos: Vigente→Por Vencer→Vencido con fecha inyectada', async () => {
   await withIsolatedDb(async () => {
     const idA = contratos.createContrato({
       titulo: 'Vence después del preaviso', fecha_fin: '2026-01-20', dias_preaviso: 30,
@@ -45,7 +45,7 @@ test('§37 Vencimientos de contratos: Vigente→Por Vencer→Vencido con fecha i
   });
 });
 
-test('§37 Versionado de documentos: snapshot por guardado, sin duplicar si no cambia, restauración append-only', async () => {
+test('Versionado de documentos: snapshot por guardado, sin duplicar si no cambia, restauración append-only', async () => {
   await withIsolatedDb(async () => {
     const docId = docs.createDocumento({ titulo: 'Minuta', contenido_html: '<p>v1</p>' });
     let versiones = docs.listVersiones(docId);
@@ -77,7 +77,7 @@ test('§37 Versionado de documentos: snapshot por guardado, sin duplicar si no c
   });
 });
 
-test('§37 Legal: participaciones con % derivado y transferencia entre titulares', async () => {
+test('Legal: participaciones con % derivado y transferencia entre titulares', async () => {
   await withIsolatedDb(async () => {
     const soc = legal.createSociedad({ denominacion: 'Dos Socios SA', tipo: 'SA' });
     const ana = legal.createParticipacion({ sociedad_id: soc.id, titular_nombre: 'Ana Sociedad', instrumento: 'acciones', cantidad: 600, valor_nominal: 100 });
@@ -105,7 +105,7 @@ test('§37 Legal: participaciones con % derivado y transferencia entre titulares
   });
 });
 
-test('§37 Legal: comunicaciones con vencimiento derivado, concurso con créditos y actuaciones con plazo', async () => {
+test('Legal: comunicaciones con vencimiento derivado, concurso con créditos y actuaciones con plazo', async () => {
   await withIsolatedDb(async () => {
     const soc = legal.createSociedad({ denominacion: 'Concursada SRL', tipo: 'SRL' });
     const com = legal.createComunicacion({
@@ -136,7 +136,7 @@ test('§37 Legal: comunicaciones con vencimiento derivado, concurso con crédito
   });
 });
 
-test('§37 Legal: borrador desde plantilla legal y asiento en libro con folio correlativo inalterable', async () => {
+test('Legal: borrador desde plantilla legal y asiento en libro con folio correlativo inalterable', async () => {
   await withIsolatedDb(async () => {
     const soc = legal.createSociedad({ denominacion: 'Actas SA', tipo: 'SA' });
     legal.createParticipacion({ sociedad_id: soc.id, titular_nombre: 'Ana Sociedad', instrumento: 'acciones', cantidad: 100 });
@@ -176,7 +176,7 @@ test('§37 Legal: borrador desde plantilla legal y asiento en libro con folio co
   });
 });
 
-test('§37 ACL por carpeta (con herencia) y aprobación multinivel de contratos', async () => {
+test('ACL por carpeta (con herencia) y aprobación multinivel de contratos', async () => {
   await withIsolatedDb(async () => {
     authSvc.setupInitialAdmin({ username: 'admin37', nombre: 'Admin 37', password: 'Password123!' });
     const uResp = authSvc.createUsuario({ username: 'resp37', nombre: 'Responsable', password: 'ClaveSegura123' });

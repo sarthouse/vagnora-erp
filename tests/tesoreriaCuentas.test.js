@@ -289,7 +289,7 @@ test('Tesorería snapshot: al confirmar se congela snapshot_json en cobros y pag
   });
 });
 
-test('Fase 4 snapshot: la venta confirmada congela snapshot_json', async () => {
+test('La venta confirmada congela snapshot_json', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Snapshot', cuit: '20-11111111-2', es_cliente: 1 });
     const ventaId = ventaSvc.createVenta({

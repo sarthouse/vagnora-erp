@@ -12,7 +12,7 @@ function b64(texto) {
   return Buffer.from(String(texto), 'utf8').toString('base64');
 }
 
-test('§38 Versionado de adjuntos: reemplazar conserva la versión anterior y restaurar la recupera', async () => {
+test('Versionado de adjuntos: reemplazar conserva la versión anterior y restaurar la recupera', async () => {
   await withIsolatedDb(async () => {
     const adjId = metaSvc.saveAdjunto({
       tipo: 'proyecto', id: 1, nombre: 'oferta.txt', mime_type: 'text/plain',
@@ -45,7 +45,7 @@ test('§38 Versionado de adjuntos: reemplazar conserva la versión anterior y re
   });
 });
 
-test('§38 Búsqueda de texto en adjuntos: extracción de txt y PDF, búsqueda por contenido', async () => {
+test('Búsqueda de texto en adjuntos: extracción de txt y PDF, búsqueda por contenido', async () => {
   await withIsolatedDb(async () => {
     metaSvc.saveAdjunto({
       tipo: 'proyecto', id: 2, nombre: 'contrato.txt', mime_type: 'text/plain',
@@ -75,7 +75,7 @@ test('§38 Búsqueda de texto en adjuntos: extracción de txt y PDF, búsqueda p
   });
 });
 
-test('§38 Links compartidos con vencimiento y metadatos de Mis archivos (carpeta/etiquetas/favorito)', async () => {
+test('Links compartidos con vencimiento y metadatos de Mis archivos (carpeta/etiquetas/favorito)', async () => {
   await withIsolatedDb(async () => {
     const adjId = metaSvc.saveAdjunto({
       tipo: 'contacto', id: 7, nombre: 'dni-frente.txt', mime_type: 'text/plain',

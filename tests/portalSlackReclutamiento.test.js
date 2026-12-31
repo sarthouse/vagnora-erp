@@ -16,7 +16,7 @@ const productoRepo = new BaseRepository({ model: MODELS.productos });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const empleadoRepo = new BaseRepository({ model: MODELS.empleados });
 
-test('§3: CRUD vacante/postulante y conversión a empleado sin duplicar', async () => {
+test('CRUD vacante/postulante y conversión a empleado sin duplicar', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_reclu', nombre: 'Admin Reclu', password: 'Password123!' });
     const { defaultReclutamientoService } = await import('../src/modules/rrhh/services/reclutamientoService.js');
@@ -50,7 +50,7 @@ test('§3: CRUD vacante/postulante y conversión a empleado sin duplicar', async
   });
 });
 
-test('§16: firma HMAC de Slack válida, inválida y con timestamp vencido; comando stock', async () => {
+test('Firma HMAC de Slack válida, inválida y con timestamp vencido; comando stock', async () => {
   const secret = 'signing-secreto-test';
   const rawBody = 'token=x&text=stock+zapato&command=%2Fvagnora';
   const ts = String(Math.floor(Date.now() / 1000));
@@ -84,7 +84,7 @@ test('§16: firma HMAC de Slack válida, inválida y con timestamp vencido; coma
   });
 });
 
-test('§5: portal aislado por contacto (casos y licencias ajenas no se ven) y solicitud de licencia', async () => {
+test('Portal aislado por contacto (casos y licencias ajenas no se ven) y solicitud de licencia', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_portal3', nombre: 'Admin Portal', password: 'Password123!' });
     const cliA = contactoSvc.createContacto({ nombre: 'Cliente Alpha SA', es_cliente: 1 });

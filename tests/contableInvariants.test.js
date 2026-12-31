@@ -176,7 +176,7 @@ test('Invariantes contables: Debe=Haber por asiento y por período, CxC, stock e
   });
 });
 
-test('Recurrentes (§29): la plantilla genera el borrador del mes una sola vez', async () => {
+test('Recurrentes: la plantilla genera el borrador del mes una sola vez', async () => {
   await withIsolatedDb(async () => {
     const svc = defaultAsientoService;
     assert.throws(() => svc.crearRecurrente({ nombre: 'Rota', dia_mes: 1, lineas: [{ plan_cuenta_codigo: '1.1.01', debe: 100 }] }), /al menos 2 líneas|desbalanceada/);
@@ -232,7 +232,7 @@ test('Recurrentes (§29): la plantilla genera el borrador del mes una sola vez',
   });
 });
 
-test('Integridad DB (§25): la base rechaza confirmar descuadrado y tocar lo confirmado', async () => {
+test('Integridad DB: la base rechaza confirmar descuadrado y tocar lo confirmado', async () => {
   await withIsolatedDb(async () => {
     const repoA = new BaseRepository({ model: MODELS.asientos });
     const repoL = new BaseRepository({ model: MODELS.asiento_lineas });
@@ -252,7 +252,7 @@ test('Integridad DB (§25): la base rechaza confirmar descuadrado y tocar lo con
   });
 });
 
-test('Candado de período (§25): cerrar el mes bloquea el registro y reabrir lo permite', async () => {
+test('Candado de período: cerrar el mes bloquea el registro y reabrir lo permite', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Cierre SA', cuit: '30-71111111-1', es_cliente: 1 });
     const mkVenta = (numero) => ventaSvc.createVenta({
@@ -267,7 +267,7 @@ test('Candado de período (§25): cerrar el mes bloquea el registro y reabrir lo
   });
 });
 
-test('Dimensiones, memo y presupuesto vs. real (§29)', async () => {
+test('Dimensiones, memo y presupuesto vs. real', async () => {
   await withIsolatedDb(async () => {
     const svc = defaultAsientoService;
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -323,7 +323,7 @@ test('Dimensiones, memo y presupuesto vs. real (§29)', async () => {
   });
 });
 
-test('Hash-chain (§25): los asientos confirmados encadenan y la manipulación se detecta', async () => {
+test('Hash-chain: los asientos confirmados encadenan y la manipulación se detecta', async () => {
   await withIsolatedDb(async () => {
     const svc = defaultAsientoService;
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -367,7 +367,7 @@ test('Hash-chain (§25): los asientos confirmados encadenan y la manipulación s
   });
 });
 
-test('Arrastre formal (§25): el saldo inicial del ejercicio es el cierre anterior', async () => {
+test('Arrastre formal: el saldo inicial del ejercicio es el cierre anterior', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Arrastre', es_cliente: true });
     const pltId = prodSvc.createPlantilla({
@@ -394,7 +394,7 @@ test('Arrastre formal (§25): el saldo inicial del ejercicio es el cierre anteri
   });
 });
 
-test('Valuación de stock (§29): recepción debita Bienes y el mayor reconcilia con el subdiario', async () => {
+test('Valuación de stock: recepción debita Bienes y el mayor reconcilia con el subdiario', async () => {
   await withIsolatedDb(async () => {
     const provId = contactoSvc.createContacto({ nombre: 'Proveedor Valuación', es_proveedor: true });
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Valuación', es_cliente: true });
@@ -446,7 +446,7 @@ test('Valuación de stock (§29): recepción debita Bienes y el mayor reconcilia
   });
 });
 
-test('Revalúo ME (§29/§7 2b): la diferencia de cambio se postea contra el mayor y no se duplica', async () => {
+test('Revalúo ME: la diferencia de cambio se postea contra el mayor y no se duplica', async () => {
   await withIsolatedDb(async () => {
     upsertCotizacion({ moneda: 'USD', fecha: '2026-11-30', cotizacion: 1200 });
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -476,7 +476,7 @@ test('Revalúo ME (§29/§7 2b): la diferencia de cambio se postea contra el may
   });
 });
 
-test('Alerta operativa (§29): las invariantes duras fallidas disparan sistema.alerta', () => {
+test('Alerta operativa: las invariantes duras fallidas disparan sistema.alerta', () => {
   const alertas = evaluarUmbralesOperativos({ invariantesFallidas: ['cadena_hash', 'asercion:1.1.03'] }, {});
   const alerta = alertas.find((a) => a.codigo === 'invariantes_contables');
   assert.ok(alerta, 'hay alerta de invariantes');
@@ -519,7 +519,7 @@ test('Monotributo como consumidor final: el IVA no computable va al gasto/ingres
   });
 });
 
-test('§25 DB: ni por fuera del servicio de asientos se puede descuadrar o tocar un asiento confirmado', async () => {
+test('Ni por fuera del servicio de asientos se puede descuadrar o tocar un asiento confirmado', async () => {
   await withIsolatedDb(async () => {
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
     const asegurar = (codigo, nombre, tipo, naturaleza) => {

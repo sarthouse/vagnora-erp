@@ -205,7 +205,7 @@ test('Piloto tesorería: spec declarativo de cobro con cheque, retenciones y anu
 
 import { specCompra, specOrdenCompra } from '../src/modules/compras/print/compraDeclarativo.js';
 
-test('Fase 3: spec declarativo de compra (X sin CAE, oficial con CAE) y orden de compra', () => {
+test('Spec declarativo de compra (X sin CAE, oficial con CAE) y orden de compra', () => {
   const compraBase = {
     compra: {
       id: 1, numero: '0005-00000006', fecha: '2026-12-15', estado: 'Confirmado', tipo_comprobante: 'INT',
@@ -245,7 +245,7 @@ test('Fase 3: spec declarativo de compra (X sin CAE, oficial con CAE) y orden de
 
 import { specVenta } from '../src/modules/ventas/print/ventaDeclarativo.js';
 
-test('Fase 4: spec declarativo de venta interna (NOTA DE PEDIDO) y fiscal con CAE', () => {
+test('Spec declarativo de venta interna (NOTA DE PEDIDO) y fiscal con CAE', () => {
   const base = {
     venta: {
       id: 22, numero: 'FX 0001-00000022', fecha: '2026-12-15', estado: 'Confirmada',
@@ -280,7 +280,7 @@ test('Fase 4: spec declarativo de venta interna (NOTA DE PEDIDO) y fiscal con CA
 
 import { specPresupuesto, specOrdenProduccion, specReceta, specPedido } from '../src/modules/mrp/print/produccionDeclarativo.js';
 
-test('Fase 5: specs declarativos de presupuesto, orden, receta y pedido', () => {
+test('Specs declarativos de presupuesto, orden, receta y pedido', () => {
   const pres = extraerTextos(renderDocument(specPresupuesto({
     id: 7, titulo: 'Presupuesto cuero', fecha: '2026-12-15', estado: 'Confirmado',
     total_pares: 20, total_monto: 472113.69, observaciones: 'Cotización vigente 15 días',
@@ -350,7 +350,7 @@ import { specLiquidacion, specRecibos } from '../src/modules/rrhh/print/rrhhDecl
 import { specContrato, specDocumento } from '../src/modules/proyectos/print/documentoDeclarativo.js';
 import { specCertificado } from '../src/modules/afip/print/certificadoDeclarativo.js';
 
-test('Fase 6: specs de remito, liquidación, recibo, contrato, documento y certificado', () => {
+test('Specs de remito, liquidación, recibo, contrato, documento y certificado', () => {
   const rem = extraerTextos(renderDocument(specRemito({
     operacion: {
       numero: 'REM-000001', fecha: '2026-12-15', tipo: 'recepcion', estado: 'Confirmada',
@@ -433,7 +433,7 @@ import { specBalance, specLibroMayor, specEstadoResultados } from '../src/module
 import { specCuentaCorriente, buildCuentaCorrienteMovimientos } from '../src/modules/tesoreria/print/cuentaCorrienteDeclarativo.js';
 import { specExistencias, specCodigosInternos } from '../src/modules/inventario/print/reportesDeclarativo.js';
 
-test('Fase 7: specs declarativos de reportes (balance, mayor, ER, cta cte, existencias, códigos)', () => {
+test('Specs declarativos de reportes (balance, mayor, ER, cta cte, existencias, códigos)', () => {
   const bal = extraerTextos(renderDocument(specBalance({
     items: [
       { codigo: '1.1.02', nombre: 'Bancos', tipo: 'activo', total_debe: 1500, total_haber: 500 },
@@ -502,7 +502,7 @@ test('Fase 7: specs declarativos de reportes (balance, mayor, ER, cta cte, exist
   assert.ok(cod.some(x => x.text.includes('CUERO-1')), 'código impreso en etiqueta');
 });
 
-test('Fase 6+: el remito lleva código de barras de la operación', () => {
+test('El remito lleva código de barras de la operación', () => {
   const buf = renderDocument(specRemito({
     operacion: { numero: 'STK-00001', fecha: '2026-12-11', tipo: 'ajuste', estado: 'Confirmado', origen_nombre: 'Ajustes (Virtual)', destino_nombre: 'Depósito Central', motivo: 'Conteo' },
     lineas: [{ codigo: 'SKU-1', descripcion: 'Modelo Moran (35)', lote: '', cantidad: 5, udm: 'pares' }],

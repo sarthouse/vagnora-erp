@@ -52,7 +52,7 @@ test('ZIP con deflate: achica, redondea exacto por el lector propio y la variant
   assert.ok(extraerEntradasZip(sinComprimir).get('a.bin')?.equals(grande), 'sin comprimir sigue exacto');
 });
 
-test('Drive Fase 1: OAuth cifrado, refresh, backup ZIP local + subida multipart y fallo que no pierde el local', async () => {
+test('Drive: OAuth cifrado, refresh, backup ZIP local + subida multipart y fallo que no pierde el local', async () => {
   await withIsolatedDb(async () => {
     const llamadas = [];
     let fallarSubida = false;
@@ -193,7 +193,7 @@ test('Feed .ics: token solo hasheado, 200 text/calendar con CRLF y UID, rotació
   });
 });
 
-test('Backups programados §17: con solo S3 activo manda su frecuencia (semanal no vence a los 3 días, sí a los 8)', async () => {
+test('Backups programados: con solo S3 activo manda su frecuencia (semanal no vence a los 3 días, sí a los 8)', async () => {
   await withIsolatedDb(async () => {
     const haceDias = (d) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
     let cfgS3 = { activo: 1, frecuencia_backup: 'semanal', ultimo_backup_en: haceDias(3) };

@@ -97,7 +97,7 @@ test('Activos Fijos: baja contable con valor residual y bloqueo de doble baja po
   });
 });
 
-test('Activos Fijos §23: amortización automática del mes anterior es idempotente y no amortiza altas posteriores', () => {
+test('Activos Fijos: amortización automática del mes anterior es idempotente y no amortiza altas posteriores', () => {
   withIsolatedDb(() => {
     activoSvc.createActivoFijo({
       codigo: 'AUT-01', nombre: 'Automatizable', fecha_alta: '2026-01-01',
@@ -119,7 +119,7 @@ test('Activos Fijos §23: amortización automática del mes anterior es idempote
   });
 });
 
-test('Activos Fijos §23: baja por venta genera la venta de contado asociada y el resultado contra el valor neto', async () => {
+test('Activos Fijos: baja por venta genera la venta de contado asociada y el resultado contra el valor neto', async () => {
   await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Comprador Bien', es_cliente: 1 });
     const id = activoSvc.createActivoFijo({
@@ -159,7 +159,7 @@ test('Activos Fijos §23: baja por venta genera la venta de contado asociada y e
   });
 });
 
-test('Activos Fijos §23: revalúo positivo a reserva y negativo a resultado, sin reescribir la historia', async () => {
+test('Activos Fijos: revalúo positivo a reserva y negativo a resultado, sin reescribir la historia', async () => {
   await withIsolatedDb(async () => {
     const id = activoSvc.createActivoFijo({
       codigo: 'REV-01', nombre: 'Inmueble', categoria: 'Inmuebles', fecha_alta: '2026-01-01',

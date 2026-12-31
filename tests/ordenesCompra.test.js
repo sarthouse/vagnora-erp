@@ -524,7 +524,7 @@ test('Aviso al taller: crear con etapa de taller emite evento con enlace y reasi
   });
 });
 
-test('Fase 3 declarativo: snapshot al confirmar compra y al enviar orden de compra', () => {
+test('Snapshot al confirmar compra y al enviar orden de compra', () => {
   withIsolatedDb(() => {
     const provId = contactoSvc.createContacto({ nombre: 'Proveedor Snapshot SA', cuit: '30-72222222-5', es_proveedor: 1, telefono: '11-5555-0000', email: 'prov@example.com' });
     const pltId = prodSvc.createPlantilla({
@@ -571,7 +571,7 @@ test('Fase 3 declarativo: snapshot al confirmar compra y al enviar orden de comp
   });
 });
 
-test('Fase 6 snapshot: operación confirmada y liquidación confirmada congelan snapshot_json', () => {
+test('Operación confirmada y liquidación confirmada congelan snapshot_json', () => {
   withIsolatedDb(() => {
     const provId = contactoSvc.createContacto({ nombre: 'Proveedor Op SA', cuit: '30-73333333-9', es_proveedor: 1 });
     const pltId = prodSvc.createPlantilla({

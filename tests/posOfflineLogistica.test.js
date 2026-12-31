@@ -22,7 +22,7 @@ const quantRepo = new BaseRepository({ model: MODELS.stock_quants });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const logisticaRepo = new BaseRepository({ model: MODELS.logistica_config });
 
-test('§19 Fase 0: linkSeguimientoEnvio por proveedor (tolerante a mayúsculas/acentos) y desconocido', () => {
+test('linkSeguimientoEnvio por proveedor (tolerante a mayúsculas/acentos) y desconocido', () => {
   const correo = linkSeguimientoEnvio({ codigo_seguimiento: 'AR123', transportista: 'CORREO ARGENTINO' });
   assert.equal(correo.proveedor, 'Correo Argentino');
   assert.ok(correo.url.includes('correoargentino.com.ar') && correo.url.includes('AR123'));
@@ -37,7 +37,7 @@ test('§19 Fase 0: linkSeguimientoEnvio por proveedor (tolerante a mayúsculas/a
   assert.deepEqual(linkSeguimientoEnvio({}), { proveedor: null, url: null, codigo: null });
 });
 
-test('§19 Fase 1: logistica_config cifrada/enmascarada y consultarTracking mock (Correo/Andreani + stub OCA)', async () => {
+test('logistica_config cifrada/enmascarada y consultarTracking mock (Correo/Andreani + stub OCA)', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_logistica', nombre: 'Admin Logística', password: 'Password123!' });
     defaultLogisticaProviderService.saveConfig('correo_argentino', {
@@ -79,7 +79,7 @@ test('§19 Fase 1: logistica_config cifrada/enmascarada y consultarTracking mock
   });
 });
 
-test('§14: calcularTotalesPos recargo %, bonificación negativa y redondeo de vuelto', () => {
+test('calcularTotalesPos recargo %, bonificación negativa y redondeo de vuelto', () => {
   const conRecargo = calcularTotalesPos({ subtotal: 1000, pagos: [{ metodo: 'Tarjeta', monto: 1100 }], recargos: { tarjeta: 10 } });
   assert.equal(conRecargo.recargo_total, 100);
   assert.equal(conRecargo.total_final, 1100);
@@ -98,7 +98,7 @@ test('§14: calcularTotalesPos recargo %, bonificación negativa y redondeo de v
   assert.equal(mixto.recargo_total, 50);
 });
 
-test('§14: cola offline (encolar, reintentar FIFO y limpiar al confirmar)', async () => {
+test('Cola offline (encolar, reintentar FIFO y limpiar al confirmar)', async () => {
   const mem = new Map();
   const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v) };
   const payload = (id) => ({ client_tx_id: id, lineas: [], pagos: [] });
@@ -137,7 +137,7 @@ test('§14: cola offline (encolar, reintentar FIFO y limpiar al confirmar)', asy
   assert.equal(leerColaOffline(storage, 'dbx').length, 2);
 });
 
-test('§14: procesarVentaPos idempotente por client_tx_id y recargo persistido sin duplicar', async () => {
+test('procesarVentaPos idempotente por client_tx_id y recargo persistido sin duplicar', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_posoff', nombre: 'Admin POS Off', password: 'Password123!' });
     updateEmpresaConfig({ pos_recargos_json: JSON.stringify({ Efectivo: 10 }), pos_redondeo_vuelto: 50 });

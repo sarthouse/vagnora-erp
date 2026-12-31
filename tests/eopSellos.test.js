@@ -253,7 +253,7 @@ test('Diligencia: item vinculado a documento cifrado (legal_documento_id)', asyn
   });
 });
 
-test('Fase 2: cupo progresivo por scoring y alerta de distancia en declaraciones', async () => {
+test('Cupo progresivo por scoring y alerta de distancia en declaraciones', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_eop7', nombre: 'Admin EOP 7', password: 'Password123!' });
     const { tallerId, ordenId } = sembrarOrden(admin);

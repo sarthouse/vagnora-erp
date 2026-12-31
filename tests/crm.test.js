@@ -29,7 +29,7 @@ const cajaMovRepo = new BaseRepository({ model: MODELS.caja_movimientos });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 
-test('CRM Fase 4: analíticas de embudo, canales, RFM y campaña de reactivación con opt-out', async () => {
+test('CRM: analíticas de embudo, canales, RFM y campaña de reactivación con opt-out', async () => {
   await withIsolatedDb(() => {
     const ctoVip = contactoRepo.create({
       nombre: 'Cliente VIP',
@@ -133,7 +133,7 @@ test('CRM Fase 4: analíticas de embudo, canales, RFM y campaña de reactivació
   });
 });
 
-test('CRM Fase 2: enmascara credenciales, deduplica outbox y suprime opt-out / sin email', async () => {
+test('CRM: enmascara credenciales, deduplica outbox y suprime opt-out / sin email', async () => {
   await withIsolatedDb(() => {
     const svc = new CrmComunicacionesService();
 
@@ -201,7 +201,7 @@ test('CRM Fase 2: enmascara credenciales, deduplica outbox y suprime opt-out / s
   });
 });
 
-test('CRM Fase 2: despacho con adaptadores FluentCRM/WhatsApp, fallo y reintento exitoso', async () => {
+test('CRM: despacho con adaptadores FluentCRM/WhatsApp, fallo y reintento exitoso', async () => {
   await withIsolatedDb(async () => {
     let shouldFail = true;
     const mockFetch = async () => {
@@ -266,7 +266,7 @@ test('CRM Fase 2: despacho con adaptadores FluentCRM/WhatsApp, fallo y reintento
   });
 });
 
-test('CRM Fase 1: pipeline, motivo obligatorio al perder, lista de espera y aviso automático por ingreso de stock', async () => {
+test('CRM: pipeline, motivo obligatorio al perder, lista de espera y aviso automático por ingreso de stock', async () => {
   await withIsolatedDb(async () => {
     registerDomainSubscribers();
     const ctoId = contactoRepo.create({
@@ -339,7 +339,7 @@ test('CRM Fase 1: pipeline, motivo obligatorio al perder, lista de espera y avis
   });
 });
 
-test('CRM Fase 1: conversión 1-clic a Presupuesto y bloqueo de transición desde Ganado', async () => {
+test('CRM: conversión 1-clic a Presupuesto y bloqueo de transición desde Ganado', async () => {
   await withIsolatedDb(() => {
     const ctoId = contactoRepo.create({ nombre: 'Moto Centro', es_cliente: 1 });
     const op = defaultCrmPipelineService.createOportunidad({

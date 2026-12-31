@@ -15,7 +15,7 @@ import { OrdenCompraService } from '../src/modules/compras/services/ordenCompraS
  * proveedor habitual de la plantilla (o el indicado).
  */
 
-test('Puente §33: el pronóstico genera la OC borrador con proveedor habitual o indicado', async () => {
+test('Puente: el pronóstico genera la OC borrador con proveedor habitual o indicado', async () => {
   await withIsolatedDb(async () => {
     const provId = contactoSvc.createContacto({ nombre: 'Proveedor Pronóstico', es_proveedor: 1 });
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Pronóstico', es_cliente: 1 });

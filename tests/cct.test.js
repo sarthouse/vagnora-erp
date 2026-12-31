@@ -145,7 +145,7 @@ test('CCT: el texto homologado se adjunta al convenio como archivo', async () =>
   });
 });
 
-test('Fase 6 snapshot: la liquidación confirmada congela snapshot_json', async () => {
+test('La liquidación confirmada congela snapshot_json', async () => {
   await withIsolatedDb(() => {
     const empId = empleadoRepo.create({
       nombre: 'Ana',

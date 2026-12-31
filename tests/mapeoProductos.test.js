@@ -19,7 +19,7 @@ const wooProductoRepo = new BaseRepository({ model: MODELS.woo_productos });
 const meliPubRepo = new BaseRepository({ model: MODELS.meli_publicaciones });
 const vinculoRepo = new BaseRepository({ model: MODELS.vinculos_producto_tienda });
 
-test('Mapeo pasos 1 y 3: backfill desde escalares legacy, retiro de columnas e idempotencia', async () => {
+test('Mapeo: backfill desde escalares legacy, retiro de columnas e idempotencia', async () => {
   await withIsolatedDb(() => {
     const wooCfgId = wooConfigRepo.create({
       nombre_tienda: 'Tienda Principal',
@@ -117,7 +117,7 @@ test('Mapeo pasos 1 y 3: backfill desde escalares legacy, retiro de columnas e i
   });
 });
 
-test('Mapeo paso 2: el mismo producto resuelve a publicaciones distintas por tienda y canal', async () => {
+test('Mapeo: el mismo producto resuelve a publicaciones distintas por tienda y canal', async () => {
   await withIsolatedDb(() => {
     const plt = prodSvc.createPlantilla({ nombre: 'Zapatilla' });
     const p1 = productoRepo.create({ plantilla_id: plt, nombre: 'Zapatilla 42', sku: 'ZAP-42' });
@@ -144,7 +144,7 @@ test('Mapeo paso 2: el mismo producto resuelve a publicaciones distintas por tie
   });
 });
 
-test('Mapeo paso 2: vincular una publicación MeLi crea/actualiza su vínculo por tienda', async () => {
+test('Mapeo: vincular una publicación MeLi crea/actualiza su vínculo por tienda', async () => {
   await withIsolatedDb(() => {
     const plt = prodSvc.createPlantilla({ nombre: 'Botín' });
     const p1 = productoRepo.create({ plantilla_id: plt, nombre: 'Botín 40', sku: 'BOT-40' });

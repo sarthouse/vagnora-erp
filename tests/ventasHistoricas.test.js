@@ -94,7 +94,7 @@ test('Bulk históricos Woo: preview, creación forzada, omitidos por estado/raw 
   });
 });
 
-test('Gate por método de pago (§40 previo): tienda que solo factura checkout no crea venta por transferencia', async () => {
+test('Gate por método de pago: tienda que solo factura checkout no crea venta por transferencia', async () => {
   await withIsolatedDb(async () => {
     const cfg = { ...getWooConfig({ unmask: true }), payment_methods: 'mercadopago' };
     const orden = (id, paymentMethod) => ({
@@ -125,7 +125,7 @@ test('Gate por método de pago (§40 previo): tienda que solo factura checkout n
   });
 });
 
-test('Listados §41: estado_facturacion y estado_entrega derivados, con filtro', async () => {
+test('Listados: estado_facturacion y estado_entrega derivados, con filtro', async () => {
   await withIsolatedDb(async () => {
     const pltId = prodSvc.createPlantilla({
       nombre: 'Producto Estados', tipo: 'almacenable', categoria: 'Varios', udm: 'unidades',

@@ -43,7 +43,7 @@ function ordenWoo(id, { status = 'processing', payment_method = 'bacs', sku = 'G
   };
 }
 
-test('§40: tienda global despacho por gateway a dos empresas con una sola ingesta', async () => {
+test('Tienda global despacho por gateway a dos empresas con una sola ingesta', async () => {
   await withIsolatedDb(async () => {
     const emp2Id = empresaRepo.create({ razon_social: 'Monotributo Dos' });
     crearProductoSku('GLOBAL-001', 'Producto Global');
@@ -120,7 +120,7 @@ test('§40: tienda global despacho por gateway a dos empresas con una sola inges
   });
 });
 
-test('§41 Woo: reserva al ingresar sin venta, traspaso al facturar y liberación al cancelar', async () => {
+test('Woo: reserva al ingresar sin venta, traspaso al facturar y liberación al cancelar', async () => {
   await withIsolatedDb(async () => {
     crearProductoSku('RES-001', 'Producto Reserva');
     wooSvc.saveWooConfig({
@@ -159,7 +159,7 @@ test('§41 Woo: reserva al ingresar sin venta, traspaso al facturar y liberació
   });
 });
 
-test('§41 Woo: desvincular solo con venta anulada y generación revisable con opciones', async () => {
+test('Woo: desvincular solo con venta anulada y generación revisable con opciones', async () => {
   await withIsolatedDb(async () => {
     crearProductoSku('REV-001', 'Producto Revisable');
     wooSvc.saveWooConfig({
@@ -190,7 +190,7 @@ test('§41 Woo: desvincular solo con venta anulada y generación revisable con o
   });
 });
 
-test('§41 Meli: reserva al ingresar la orden no pagada y desvincular con venta anulada', async () => {
+test('Meli: reserva al ingresar la orden no pagada y desvincular con venta anulada', async () => {
   await withIsolatedDb(async () => {
     crearProductoSku('MELI-RES-001', 'Producto Meli Reserva');
     meliSvc.saveMeliConfig({
@@ -226,7 +226,7 @@ test('§41 Meli: reserva al ingresar la orden no pagada y desvincular con venta 
   });
 });
 
-test('§41 Pedido interno: reserva, remito parcial, facturación sin duplicar stock y duplicar', async () => {
+test('Pedido interno: reserva, remito parcial, facturación sin duplicar stock y duplicar', async () => {
   await withIsolatedDb(async () => {
     const prod = crearProductoSku('PEDINT-001', 'Producto Pedido Interno');
     const depId = ubicacionRepoT.query().where('codigo', 'DEP-CENTRAL').get().id;

@@ -19,7 +19,7 @@ import {
  * de gestiones y deduplicación por escalón. Una promesa vigente pausa.
  */
 
-test('Cobranza §34: escalones, envío SMS+email una vez por escalón y pausa por promesa', async () => {
+test('Cobranza: escalones, envío SMS+email una vez por escalón y pausa por promesa', async () => {
   await withIsolatedDb(async () => {
     assert.equal(escalonParaDiasMora(0), null);
     assert.equal(escalonParaDiasMora(3), 'primer_aviso');
