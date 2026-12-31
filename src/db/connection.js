@@ -41,7 +41,22 @@ export function pgDatabaseName(name = ENV.DEFAULT_DB) {
   return `${ENV.PG_DB_PREFIX}${limpio}`;
 }
 
+const esModoSchema = () => ENV.PG_DB_MODE === 'schema';
+
 function connectionStringPara(baseDatosPg) {
+  if (esModoSchema()) {
+    // Una única base física: el nombre pedido es el schema y va por search_path.
+    if (ENV.DATABASE_URL) return ENV.DATABASE_URL;
+    const user = process.env.PGUSER;
+    if (user) {
+      const host = process.env.PGHOST || '127.0.0.1';
+      const port = process.env.PGPORT || '5432';
+      const pass = process.env.PGPASSWORD ? `:${encodeURIComponent(process.env.PGPASSWORD)}@` : '@';
+      const dbName = process.env.PGDATABASE || 'postgres';
+      return `postgres://${encodeURIComponent(user)}${pass}${host}:${port}/${encodeURIComponent(dbName)}`;
+    }
+    throw new Error('PostgreSQL (modo schema) requiere DATABASE_URL o PGUSER/PGPASSWORD/PGHOST en el entorno');
+  }
   if (ENV.DATABASE_URL) {
     try {
       const u = new URL(ENV.DATABASE_URL);
@@ -67,6 +82,10 @@ function conexionMantenimiento() {
 }
 
 function pgExisteBase(nombrePg) {
+  if (esModoSchema()) {
+    const fila = conexionMantenimiento().prepare('SELECT 1 AS ok FROM information_schema.schemata WHERE schema_name = ?').get(nombrePg);
+    return Boolean(fila);
+  }
   const fila = conexionMantenimiento().prepare('SELECT 1 AS ok FROM pg_database WHERE datname = ?').get(nombrePg);
   return Boolean(fila);
 }
@@ -74,7 +93,9 @@ function pgExisteBase(nombrePg) {
 function asegurarBasePg(nombrePg) {
   if (!/^[a-z0-9_]+$/.test(nombrePg)) throw new Error(`Nombre de base PG inválido: ${nombrePg}`);
   if (!pgExisteBase(nombrePg)) {
-    conexionMantenimiento().exec(`CREATE DATABASE "${nombrePg}"`);
+    conexionMantenimiento().exec(esModoSchema()
+      ? `CREATE SCHEMA "${nombrePg}"`
+      : `CREATE DATABASE "${nombrePg}"`);
   }
 }
 
@@ -98,17 +119,37 @@ export function crearBasePgDesdeTemplate(name, templateAppName) {
   if (!/^[a-z0-9_]+$/.test(nombrePg) || !/^[a-z0-9_]+$/.test(plantillaPg)) {
     throw new Error(`Nombre de base PG inválido: ${nombrePg} / ${plantillaPg}`);
   }
+  if (esModoSchema()) {
+    throw new Error('CREATE DATABASE ... TEMPLATE no aplica en modo schema: clonar por dump/restore (ver tests/helpers/isolatedDb.js)');
+  }
   conexionMantenimiento().exec(`CREATE DATABASE "${nombrePg}" TEMPLATE "${plantillaPg}"`);
 }
 
 /** Borra la base PG de la app (con FORCE: corta conexiones abiertas de esa base). */
 export function borrarBasePg(name) {
   const nombrePg = pgDatabaseName(name);
-  conexionMantenimiento().exec(`DROP DATABASE IF EXISTS "${nombrePg}" WITH (FORCE)`);
+  conexionMantenimiento().exec(esModoSchema()
+    ? `DROP SCHEMA IF EXISTS "${nombrePg}" CASCADE`
+    : `DROP DATABASE IF EXISTS "${nombrePg}" WITH (FORCE)`);
 }
 
 /** Bases de la app en el servidor: [{ name (sin prefijo), pgName, sizeBytes }]. */
 export function listarBasesPg() {
+  if (esModoSchema()) {
+    const filas = conexionMantenimiento().prepare(
+      "SELECT n.nspname AS nombre, COALESCE(SUM(pg_total_relation_size(c.oid)), 0) AS tamano "
+      + "FROM pg_namespace n LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind IN ('r', 'i', 'S') "
+      + "WHERE n.nspname LIKE ? GROUP BY n.nspname",
+    ).all(ENV.PG_DB_PREFIX + '%');
+    return filas
+      .filter((f) => String(f.nombre).startsWith(ENV.PG_DB_PREFIX))
+      .map((f) => ({
+        name: String(f.nombre).slice(ENV.PG_DB_PREFIX.length),
+        pgName: String(f.nombre),
+        sizeBytes: Number(f.tamano || 0),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
   const filas = conexionMantenimiento().prepare(
     'SELECT datname AS nombre, pg_database_size(datname) AS tamano FROM pg_database',
   ).all();
@@ -153,7 +194,7 @@ export function getConnection(name = ENV.DEFAULT_DB) {
 
   const nombrePg = pgDatabaseName(safeName);
   asegurarBasePg(nombrePg);
-  const conn = new PgConnection(connectionStringPara(nombrePg));
+  const conn = new PgConnection(connectionStringPara(nombrePg), esModoSchema() ? { searchPathSchema: nombrePg } : {});
   pool.set(safeName, conn);
   if (typeof initializerFn === 'function') {
     initializerFn(conn);

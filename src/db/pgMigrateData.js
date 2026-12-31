@@ -9,6 +9,7 @@ import {
 } from '../core/schemaBuilder.js';
 import { MODELS, VIEWS } from './models.js';
 import { PgConnection, sincronizarSecuenciasPg } from './pgFacade.js';
+import { ENV } from '../config/env.js';
 import { pgDatabaseName, pgConnectionString, existeBasePg, crearBasePg, borrarBasePg } from './connection.js';
 import { instalarTriggersIntegridad } from './migrations.js';
 
@@ -76,9 +77,10 @@ export function migrarSqliteAPg({ origenSqlite, destinoApp, force = false, dryRu
       // ¿Tiene tablas de usuario? Averiguar sin inicializar la app.
       const chequeo = new PgConnection(pgConnectionString(pgDatabaseName(destino)));
       try {
+        const schemaChequeo = ENV.PG_DB_MODE === 'schema' ? pgDatabaseName(destino) : 'public';
         const fila = chequeo.prepare(
-          "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
-        ).get();
+          "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
+        ).get(schemaChequeo);
         if (Number(fila.n) > 0) {
           if (!force) throw new Error(`La base destino "${destino}" ya tiene tablas; usá --force para recrearla o elegí otro nombre.`);
           borrarBasePg(destino);
@@ -88,7 +90,10 @@ export function migrarSqliteAPg({ origenSqlite, destinoApp, force = false, dryRu
       }
     }
     crearBasePg(destino);
-    conn = new PgConnection(pgConnectionString(pgDatabaseName(destino)));
+    conn = new PgConnection(
+      pgConnectionString(pgDatabaseName(destino)),
+      ENV.PG_DB_MODE === 'schema' ? { searchPathSchema: pgDatabaseName(destino) } : {},
+    );
 
     const informe = {
       destino,

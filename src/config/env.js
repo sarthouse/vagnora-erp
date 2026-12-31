@@ -128,6 +128,10 @@ export const ENV = {
   // PG_DB_PREFIX + nombre (una base por cliente, como el archivo .sqlite).
   DATABASE_URL: String(process.env.DATABASE_URL || '').trim(),
   PG_DB_PREFIX: String(process.env.PG_DB_PREFIX || 'vagnora_').trim(),
+  // Modo de instancias PG: 'database' (default, una base por cliente) o 'schema'
+  // (una base física con un schema por cliente; para Supabase y administrados
+  // que no permiten CREATE DATABASE).
+  PG_DB_MODE: String(process.env.PG_DB_MODE || '').trim().toLowerCase() === 'schema' ? 'schema' : 'database',
   PG_MAINTENANCE_DB: String(process.env.PG_MAINTENANCE_DB || 'postgres').trim() || 'postgres',
   IS_TEST: Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === 'test',
   NODE_ENV: String(process.env.NODE_ENV || '').trim().toLowerCase(),

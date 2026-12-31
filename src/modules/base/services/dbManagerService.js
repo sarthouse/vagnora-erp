@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ENV } from '../../../config/env.js';
-import { DB_DIR, getConnection, getCurrentDbName, closeConnection, isValidDbName, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg } from '../../../db.js';
+import { DB_DIR, getConnection, getCurrentDbName, closeConnection, isValidDbName, existeBasePg, crearBasePg, borrarBasePg, listarBasesPg, pgDatabaseName } from '../../../db.js';
 import { exportarDumpPg, importarDumpPg } from '../../../db/pgDump.js';
 import { UPLOADS_DIR } from './metaService.js';
 
@@ -62,7 +62,7 @@ export function duplicateDatabase(sourceName, targetName) {
   try {
     exportarDumpPg(src, tmpDump);
     crearBasePg(dst);
-    importarDumpPg(dst, tmpDump);
+    importarDumpPg(dst, tmpDump, { schemaOrigen: pgDatabaseName(src) });
   } catch (err) {
     try { borrarBasePg(dst); } catch { /* best effort */ }
     throw err;

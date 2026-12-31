@@ -183,7 +183,10 @@ export class BackupRestoreService {
 
   /** Conteos de tablas clave sobre una base PG cruda (verificación de dumps/drills). */
   _conteosPg(nombreApp) {
-    const conn = new PgConnection(pgConnectionString(pgDatabaseName(nombreApp)));
+    const conn = new PgConnection(
+      pgConnectionString(pgDatabaseName(nombreApp)),
+      ENV.PG_DB_MODE === 'schema' ? { searchPathSchema: pgDatabaseName(nombreApp) } : {},
+    );
     try {
       const conteos = {};
       for (const t of TABLAS_CLAVE) {
@@ -211,7 +214,7 @@ export class BackupRestoreService {
         const rutaTmp = path.join(tmpDir, 'verificacion.sql');
         fs.writeFileSync(rutaTmp, this._entradaDe(entradas, nombreDump));
         crearBasePg(tempApp);
-        importarDumpPg(tempApp, rutaTmp);
+        importarDumpPg(tempApp, rutaTmp, { schemaOrigen: pgDatabaseName(nombreDump.replace(/\.(sql|dump)$/i, '').split('/').pop()) });
       } else {
         // Legado (Fase 2): el respaldo .sqlite se convierte a PG efímero para verificarlo.
         const rutaTmp = path.join(tmpDir, 'verificacion.sqlite');
@@ -340,7 +343,7 @@ export class BackupRestoreService {
         const rutaDump = path.join(tmpDir, 'restore.sql');
         fs.writeFileSync(rutaDump, this._entradaDe(entradas, nombreDump));
         crearBasePg(destino);
-        importarDumpPg(destino, rutaDump);
+        importarDumpPg(destino, rutaDump, { schemaOrigen: pgDatabaseName(nombreDump.replace(/\.(sql|dump)$/i, '').split('/').pop()) });
       } else {
         // Legado (Fase 2): convertir el .sqlite del respaldo a la base destino nueva.
         const rutaSqlite = path.join(tmpDir, 'restore.sqlite');

@@ -25,6 +25,9 @@ const dec = new TextDecoder();
 
 const client = new pg.Client({ connectionString: workerData.connectionString });
 await client.connect();
+if (workerData.searchPathSchema) {
+  await client.query(`SET search_path TO "${workerData.searchPathSchema}", public`);
+}
 
 const cachePreparadas = new Map();
 let contadorStmts = 0;

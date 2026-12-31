@@ -43,7 +43,11 @@ export function sincronizarSecuenciasPg(conn) {
 }
 
 export class PgConnection {
-  constructor(connectionString) {
+  constructor(connectionString, { searchPathSchema = null } = {}) {
+    if (searchPathSchema !== null && !/^[a-zA-Z0-9_]+$/.test(searchPathSchema)) {
+      throw new Error(`Schema PG inválido: ${searchPathSchema}`);
+    }
+    this.searchPathSchema = searchPathSchema;
     this.ctrlSab = new SharedArrayBuffer(16);
     this.bufSab = new SharedArrayBuffer(BUF_BYTES);
     Atomics.store(new Int32Array(this.ctrlSab), 0, -1);
@@ -54,7 +58,7 @@ export class PgConnection {
     this.enTransaccion = false;
     this.errorWorker = null;
     this.worker = new Worker(new URL('./pgWorker.mjs', import.meta.url), {
-      workerData: { ctrlSab: this.ctrlSab, bufSab: this.bufSab, connectionString },
+      workerData: { ctrlSab: this.ctrlSab, bufSab: this.bufSab, connectionString, searchPathSchema },
     });
     this.worker.on('error', (err) => { this.errorWorker = err; });
     // Sin ref: el worker no debe impedir que el proceso salga cuando el

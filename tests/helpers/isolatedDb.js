@@ -1,7 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-import { initDb, runWithDatabase, closeConnection, getConnection, crearBasePgDesdeTemplate, borrarBasePg, existeBasePg } from '../../src/db.js';
+import { initDb, runWithDatabase, closeConnection, getConnection, crearBasePg, crearBasePgDesdeTemplate, borrarBasePg, existeBasePg, pgDatabaseName } from '../../src/db.js';
+import { exportarDumpPg, importarDumpPg } from '../../src/db/pgDump.js';
+import { ENV } from '../../src/config/env.js';
 import { BaseRepository } from '../../src/core/BaseRepository.js';
 import { MODELS } from '../../src/db/models.js';
 
@@ -50,7 +53,19 @@ export async function withIsolatedDb(fn, label = 'test') {
   const safe = String(label || 'test').replace(/[^a-z0-9_]/gi, '_').toLowerCase().slice(0, 10);
   const dbName = `test_${safe}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.slice(0, 40);
   const tpl = asegurarPlantillaPg();
-  crearBasePgDesdeTemplate(dbName, tpl);
+  if (ENV.PG_DB_MODE === 'schema') {
+    // Sin CREATE DATABASE ... TEMPLATE: clonar la plantilla por dump/restore del schema.
+    const tmpDump = path.join(os.tmpdir(), `vgn-tpl-${dbName}.sql`);
+    try {
+      exportarDumpPg(tpl, tmpDump);
+      crearBasePg(dbName);
+      importarDumpPg(dbName, tmpDump, { schemaOrigen: pgDatabaseName(tpl) });
+    } finally {
+      try { fs.rmSync(tmpDump, { force: true }); } catch { /* ignore */ }
+    }
+  } else {
+    crearBasePgDesdeTemplate(dbName, tpl);
+  }
   try {
     return await runWithDatabase(dbName, () => fn(dbName, getConnection(dbName)));
   } finally {
