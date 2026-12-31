@@ -12,21 +12,34 @@
  * Payload: { sql, params } · Respuesta: { rows, rowCount } | { error }
  */
 import { workerData } from 'node:worker_threads';
-import pg from 'pg';
-
-// Los IDENTITY bigint vuelven como number (los ids de la app entran en 2^53):
-// sin esto, cada id llegaría como string y rompería comparaciones estrictas.
-pg.types.setTypeParser(20, (v) => Number(v));
 
 const ctrl = new Int32Array(workerData.ctrlSab);
 const buf = new Uint8Array(workerData.bufSab);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const client = new pg.Client({ connectionString: workerData.connectionString, connectionTimeoutMillis: 15_000 });
-await client.connect();
-if (workerData.searchPathSchema) {
-  await client.query(`SET search_path TO "${workerData.searchPathSchema}", public`);
+// El import de `pg` y la conexión van dentro del try: si el arranque falla
+// (p. ej. falta el paquete), el error se reporta por el buffer compartido
+// (ctrl=3) porque el hilo principal está bloqueado en Atomics.wait y nunca
+// recibiría el evento 'error' del worker a tiempo.
+let client;
+try {
+  const pg = (await import('pg')).default;
+  // Los IDENTITY bigint vuelven como number (los ids de la app entran en 2^53):
+  // sin esto, cada id llegaría como string y rompería comparaciones estrictas.
+  pg.types.setTypeParser(20, (v) => Number(v));
+  client = new pg.Client({ connectionString: workerData.connectionString, connectionTimeoutMillis: 15_000 });
+  await client.connect();
+  if (workerData.searchPathSchema) {
+    await client.query(`SET search_path TO "${workerData.searchPathSchema}", public`);
+  }
+} catch (err) {
+  const bytes = enc.encode(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+  buf.set(bytes);
+  Atomics.store(ctrl, 1, bytes.byteLength);
+  Atomics.store(ctrl, 0, 3);
+  Atomics.notify(ctrl, 0);
+  throw err;
 }
 
 const cachePreparadas = new Map();

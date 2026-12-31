@@ -77,6 +77,13 @@ export class PgConnection {
     const hasta = Date.now() + this.timeoutMs;
     while (Atomics.load(this.ctrl, 0) !== 0) {
       if (this.errorWorker) throw this.errorWorker;
+      if (Atomics.load(this.ctrl, 0) === 3) {
+        // Error de arranque reportado por el worker vía buffer (su evento
+        // 'error' no puede entregarse mientras bloqueamos en Atomics.wait).
+        let mensaje = 'error de arranque del worker PG';
+        try { mensaje = JSON.parse(this.dec.decode(this.buf.subarray(0, Atomics.load(this.ctrl, 1)))).error || mensaje; } catch { /* ignore */ }
+        throw new Error(`Postgres: ${mensaje}`);
+      }
       if (Date.now() > hasta) throw new Error('Postgres: timeout esperando al worker de conexión (revisá DATABASE_URL/PG* y que el servidor esté arriba)');
       Atomics.wait(this.ctrl, 0, Atomics.load(this.ctrl, 0), 200);
     }

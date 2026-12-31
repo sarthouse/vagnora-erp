@@ -41,6 +41,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Instalar dependencias (driver pg)
+        run: npm ci
+
       - name: Auditoría de arquitectura y SSOT
         run: node scripts/auditRules.mjs
 
