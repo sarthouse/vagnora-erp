@@ -4,7 +4,9 @@
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 > Los cambios de comportamiento obligatorios para quien actualiza (breaking changes) se rotulan **«Cambio incompatible:»** dentro de su versión; el trabajo en curso vive en la sección *Sin publicar* hasta el próximo tag.
 
-## Sin publicar (dev)
+## v0.11.0 - 2026-12-31
+
+Cambios incluidos en esta versión:
 
 ### Base de datos: PostgreSQL como único motor
 
@@ -26,6 +28,9 @@
 ### Rendimiento
 
 - **Inventario N+1 previo a la migración**: escaneo de consultas dentro de bucles y batchificación de los tres caminos masivos detectados —edición masiva de precios por selección explícita, trazabilidad de inventario en dos consultas agrupadas y liquidación de comisiones a proveedores con usuarios y contactos precargados—, conservando orden, filtros y advertencias.
+- **Micro-caché de catálogos y batching adicional**: caché en memoria con invalidación automática en `BaseRepository` (`catalogCache.js`) para 10 catálogos casi estáticos, tope LRU de 500 sentencias preparadas en `pgWorker.mjs` y batching de lecturas en `stockProyeccionHelper`, `conversacionesService` y `produccionService`.
+- **Logs estructurados de migraciones y esquema**: `createLogger('MIGRACIONES')` y `createLogger('SCHEMA')` persisten pasos aplicados, fallos y tiempos totales en `logs/app-YYYY-MM-DD.log`.
+- **Corrección para modo `schema` (Supabase)**: `current_schema()` en `sincronizarSecuenciasPg` y `listarTablas`, `execArgv: []` en el worker PG, `booleanos_nativos_pg` previo a vistas/índices parciales y filtro `BASE TABLE` en `timestamps_timestamptz`.
 
 ### Seguridad y acceso
 
