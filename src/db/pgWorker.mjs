@@ -23,7 +23,7 @@ const buf = new Uint8Array(workerData.bufSab);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const client = new pg.Client({ connectionString: workerData.connectionString });
+const client = new pg.Client({ connectionString: workerData.connectionString, connectionTimeoutMillis: 15_000 });
 await client.connect();
 if (workerData.searchPathSchema) {
   await client.query(`SET search_path TO "${workerData.searchPathSchema}", public`);
