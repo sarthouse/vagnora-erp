@@ -677,8 +677,10 @@ export function deleteSecuencia(id) {
 
 export function ensureSecuenciaForTipoComprobante(tc, { siguienteNumero = null } = {}) {
   const seqCodigo = `cbte:${tc.code}`;
-  let seq = secuenciaRepo.query().where('codigo', seqCodigo).get()
-    || secuenciaRepo.query().where('tipo_comprobante_code', tc.code).get();
+  // La fila canónica es la base (sin PV): sin ese filtro .get() puede devolver
+  // el clon de otro punto de venta y la resolución por PV numera la serie ajena.
+  let seq = secuenciaRepo.query().where('codigo', seqCodigo).whereNull('punto_venta_id').get()
+    || secuenciaRepo.query().where('tipo_comprobante_code', tc.code).whereNull('punto_venta_id').get();
   if (!seq) {
     const id = createSecuencia({
       codigo: seqCodigo,
