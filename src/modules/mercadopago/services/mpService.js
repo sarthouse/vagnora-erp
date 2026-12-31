@@ -1594,7 +1594,9 @@ export class MercadoPagoService {
       });
     };
 
-    const refs = [pago.order_id, pago.external_reference].filter(Boolean);
+    // meli_order_id es bigint: una external_reference no numérica (nº de venta
+    // "FX 0001-…") no puede compararse ahí; se busca aparte por v.numero abajo.
+    const refs = [pago.order_id, pago.external_reference].filter((r) => r && /^\d+$/.test(String(r).trim()));
     for (const ref of refs) {
       const ordenes = this.mpMeliOrdenRepo.query('mo').where('mo.meli_order_id', String(ref)).all();
       for (const orden of ordenes) {
@@ -1962,7 +1964,7 @@ export class MercadoPagoService {
   }
 
   _vincularMeliOrdenCobro(pago, cobroId, ventaId, user = null) {
-    const refs = [pago.order_id, pago.external_reference].filter(Boolean);
+    const refs = [pago.order_id, pago.external_reference].filter((r) => r && /^\d+$/.test(String(r).trim()));
     for (const ref of refs) {
       const ordenes = this.mpMeliOrdenRepo.query().where('meli_order_id', String(ref)).all();
       for (const orden of ordenes) {
