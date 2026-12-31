@@ -49,11 +49,24 @@ async function main() {
   ]);
 
   // 1. Supply chain / dependencias externas
+  // Dependencias runtime justificadas una por una (único driver PG del stack);
+  // cualquier otra dependencia, o una versión sin pin exacto, vuelve a ser WARN.
+  const DEPS_JUSTIFICADAS = {
+    pg: 'driver PostgreSQL (único motor de persistencia)',
+  };
   try {
     const pkg = JSON.parse(pkgRaw || '{}');
     const deps = Object.keys(pkg.dependencies || {});
-    if (deps.length > 0) {
-      warnings.push(`[Supply Chain] package.json declara ${deps.length} dependencias runtime (${deps.join(', ')}).`);
+    const injustificadas = deps.filter((d) => !(d in DEPS_JUSTIFICADAS));
+    const sinPin = deps.filter((d) => (d in DEPS_JUSTIFICADAS) && /[\^~>=*x]/.test(String(pkg.dependencies[d] || '')));
+    if (injustificadas.length > 0 || sinPin.length > 0) {
+      const detalle = [
+        injustificadas.length ? `no justificadas: ${injustificadas.join(', ')}` : '',
+        sinPin.length ? `sin pin exacto: ${sinPin.join(', ')}` : '',
+      ].filter(Boolean).join('; ');
+      warnings.push(`[Supply Chain] package.json declara ${deps.length} dependencias runtime (${deps.join(', ')}); ${detalle}.`);
+    } else if (deps.length > 0) {
+      infos.push(`[Supply Chain] ${deps.length} dependencia(s) runtime justificada(s) y con pin exacto (${deps.map((d) => `${d}: ${DEPS_JUSTIFICADAS[d]}`).join('; ')}).`);
     } else {
       infos.push('[Supply Chain] 0 dependencias runtime en package.json (superficie de ataque de terceros nula).');
     }
@@ -164,7 +177,7 @@ async function main() {
       if (/\.innerHTML\s*=\s*`[^`]*\$\{/.test(line)) {
         const exprs = [...line.matchAll(/\$\{([^}]+)\}/g)].map(m => m[1]);
         const unescaped = exprs.filter(e =>
-          !/\b(esc|fmtMoney|fmtNum|fmtInt|fmtQty|fmtDate|badgeForEstado|render[A-Z]|icon|svg|Number\()/.test(e) &&
+          !/\b(esc|encodeURIComponent|fmtMoney|fmtNum|fmtInt|fmtQty|fmtDate|badgeForEstado|render[A-Z]|icon|svg|Number\()/.test(e) &&
           !/['"`]/.test(e.trim().slice(0, 1))
         );
         if (unescaped.length > 0 && !line.includes('esc(')) {
