@@ -383,8 +383,15 @@ export class ConversacionesService {
     const archivadas = [];
 
     const canales = [];
-    for (const m of this.miembroRepo.query().where('usuario_id', uid).all()) {
-      const canal = this.canalRepo.findById(Number(m.canal_id));
+    const membresias = this.miembroRepo.query().where('usuario_id', uid).all();
+    const canalIds = [...new Set(membresias.map((m) => Number(m.canal_id)).filter(Boolean))];
+    const canalesPorId = new Map(
+      canalIds.length
+        ? this.canalRepo.whereIn('id', canalIds).all().map((c) => [Number(c.id), c])
+        : [],
+    );
+    for (const m of membresias) {
+      const canal = canalesPorId.get(Number(m.canal_id));
       if (!canal || Number(canal.activo) === 0) continue;
       const ultimo = this._ultimoDeCanal(canal.id);
       const archCanalEn = archPorCanal.get(Number(canal.id));

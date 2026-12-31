@@ -677,18 +677,41 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
       }
     }
     const ordenesActivas = ordenRepo.query().select('id, estado').whereIn('estado', [ESTADOS_ORDEN.PLANIFICADA, ESTADOS_ORDEN.EN_PROCESO]).all();
-    for (const o of ordenesActivas) {
-      const pedidas = new Map(ordenLineaRepo.query().select('producto_id, cantidad').where('orden_id', o.id).all().map((l) => [Number(l.producto_id), Number(l.cantidad || 0)]));
+    if (ordenesActivas.length) {
+      const ordenIds = ordenesActivas.map((o) => Number(o.id));
+      const pedidasPorOrden = new Map();
+      for (const l of ordenLineaRepo.query().select('orden_id, producto_id, cantidad').whereIn('orden_id', ordenIds).all()) {
+        const oid = Number(l.orden_id);
+        if (!pedidasPorOrden.has(oid)) pedidasPorOrden.set(oid, new Map());
+        pedidasPorOrden.get(oid).set(Number(l.producto_id), Number(l.cantidad || 0));
+      }
       const moveRepoLocal = new BaseRepository({ table: 'operaciones_stock' });
       const lineaOpRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
-      const opIds = moveRepoLocal.query().select('id').where('referencia_tipo', REFERENCIAS_TIPO.ORDEN).where('referencia_id', o.id).where('tipo', TIPOS_OPERACION_STOCK.RECEPCION).where('estado', ESTADOS_OP_STOCK.CONFIRMADO).all().map((x) => Number(x.id));
-      const ingresada = new Map();
-      if (opIds.length) {
-        for (const l of lineaOpRepo.query().whereIn('operacion_id', opIds).all()) {
-          ingresada.set(Number(l.producto_id), (ingresada.get(Number(l.producto_id)) || 0) + Number(l.cantidad || 0));
+      const ops = moveRepoLocal.query()
+        .select('id, referencia_id')
+        .where('referencia_tipo', REFERENCIAS_TIPO.ORDEN)
+        .whereIn('referencia_id', ordenIds)
+        .where('tipo', TIPOS_OPERACION_STOCK.RECEPCION)
+        .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
+        .all();
+      const opAOrden = new Map(ops.map((x) => [Number(x.id), Number(x.referencia_id)]));
+      const ingresadaPorOrden = new Map();
+      if (opAOrden.size) {
+        for (const l of lineaOpRepo.query().whereIn('operacion_id', [...opAOrden.keys()]).all()) {
+          const oid = opAOrden.get(Number(l.operacion_id));
+          if (!oid) continue;
+          if (!ingresadaPorOrden.has(oid)) ingresadaPorOrden.set(oid, new Map());
+          const mapa = ingresadaPorOrden.get(oid);
+          const pid = Number(l.producto_id);
+          mapa.set(pid, (mapa.get(pid) || 0) + Number(l.cantidad || 0));
         }
       }
-      for (const [pid, cant] of pedidas) sumarEnCamino(pid, Math.max(0, cant - (ingresada.get(pid) || 0)));
+      for (const oid of ordenIds) {
+        const pedidas = pedidasPorOrden.get(oid);
+        if (!pedidas) continue;
+        const ingresada = ingresadaPorOrden.get(oid) || new Map();
+        for (const [pid, cant] of pedidas) sumarEnCamino(pid, Math.max(0, cant - (ingresada.get(pid) || 0)));
+      }
     }
   } catch { /* en camino es informativo: si falla, el sugerido usa solo disponible */ }
 

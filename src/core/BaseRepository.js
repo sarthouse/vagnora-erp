@@ -1,12 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { db as defaultDb } from '../db.js';
+import { db as defaultDb, getCurrentDbName } from '../db.js';
 import { getWritableColumns, validateAgainstModel } from './schemaBuilder.js';
 import { QueryBuilder } from './QueryBuilder.js';
 import { parseCustomFields, validateAndMergeCustomFieldsForDb } from './customFields.js';
 import { getActiveEmpresaId } from './empresaContext.js';
 import { convertirPlaceholders, maximoSql } from '../db/dialect.js';
 import { envolverStatement } from '../db/queryStats.js';
+import { esCatalogoCacheable, getCatalogoCache, setCatalogoCache, invalidarCatalogoCache } from './catalogCache.js';
 
 // Correlación de auditoría: agrupa los cambios de una operación compuesta
 // (ej. el cambio guiado de un caso) bajo un mismo id en entidad_cambios.
@@ -134,8 +135,21 @@ export class BaseRepository {
   }
 
   findAll({ where = '1=1', params = [], orderBy = this.defaultOrder, limit = null, incluirArchivadas = false } = {}) {
-    const limitSql = limit ? ` LIMIT ${Number(limit)}` : '';
     const empId = this._resolveEmpresaId();
+    const usarCache = this.db === defaultDb
+      && esCatalogoCacheable(this.table)
+      && !this.db.isTransaction
+      && where === '1=1'
+      && params.length === 0
+      && !limit
+      && !incluirArchivadas
+      && orderBy === this.defaultOrder;
+    const dbName = usarCache ? getCurrentDbName() : null;
+    if (usarCache) {
+      const hit = getCatalogoCache(dbName, this.table, empId);
+      if (hit) return hit;
+    }
+    const limitSql = limit ? ` LIMIT ${Number(limit)}` : '';
     let finalWhere = where;
     const finalParams = [...params];
     if (empId && this.model?.scopedByEmpresa) {
@@ -151,7 +165,9 @@ export class BaseRepository {
     const rows = this._prepare(
       `SELECT * FROM ${this.table} WHERE ${finalWhere} ORDER BY ${orderBy}${limitSql}`)
       .all(...finalParams);
-    return this.model?.fields?.custom_fields_json ? rows.map(r => this._hydrateRow(r)) : rows;
+    const resultado = this.model?.fields?.custom_fields_json ? rows.map(r => this._hydrateRow(r)) : rows;
+    if (usarCache) setCatalogoCache(dbName, this.table, empId, resultado);
+    return resultado;
   }
 
   findById(id) {
@@ -292,6 +308,7 @@ export class BaseRepository {
     const placeholders = cols.map(() => '?').join(', ');
     const sql = `INSERT INTO ${this.table} AS __upsert_target (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT (${target.join(', ')}) ${accion}${pkRetorno ? ` RETURNING ${pkRetorno}` : ''}`;
     const fila = this._prepare(sql).get(...params);
+    invalidarCatalogoCache(getCurrentDbName(), this.table);
     if (pkRetorno && fila?.[pkRetorno] !== undefined && fila?.[pkRetorno] !== null) {
       return this.findBy({ [pkRetorno]: fila[pkRetorno] }) || this.findById(fila[pkRetorno]);
     }
@@ -496,6 +513,7 @@ export class BaseRepository {
       valorNuevo: payload.estado ?? '',
       actor,
     });
+    invalidarCatalogoCache(getCurrentDbName(), this.table);
     return nuevoId;
   }
 
@@ -554,6 +572,7 @@ export class BaseRepository {
           actor,
         });
       });
+      invalidarCatalogoCache(getCurrentDbName(), this.table);
       return ids;
     });
   }
@@ -633,6 +652,7 @@ export class BaseRepository {
         registrados += 1;
       }
     }
+    invalidarCatalogoCache(getCurrentDbName(), this.table);
     return true;
   }
 
@@ -645,6 +665,7 @@ export class BaseRepository {
       params.push(empId);
     }
     const info = this._prepare(sql).run(...params);
+    if (info.changes > 0) invalidarCatalogoCache(getCurrentDbName(), this.table);
     return info.changes > 0;
   }
 

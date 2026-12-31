@@ -1767,11 +1767,12 @@ export class ProduccionService {
       }
     }
     const nombrePorProducto = new Map();
-    for (const arr of lineasPorOp.values()) {
-      for (const l of arr) {
-        if (!nombrePorProducto.has(Number(l.producto_id))) {
-          nombrePorProducto.set(Number(l.producto_id), vProductoRepo.query('p').select('p.nombre').where('p.id', Number(l.producto_id)).get()?.nombre || '');
-        }
+    const prodIds = [...new Set(
+      [...lineasPorOp.values()].flatMap((arr) => arr.map((l) => Number(l.producto_id))).filter(Boolean),
+    )];
+    if (prodIds.length) {
+      for (const p of vProductoRepo.query('p').select('p.id, p.nombre').whereIn('p.id', prodIds).all()) {
+        nombrePorProducto.set(Number(p.id), p.nombre || '');
       }
     }
     return rows.map(e => ({
