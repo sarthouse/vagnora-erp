@@ -6,7 +6,57 @@
 
 ## Sin publicar (dev)
 
+### Base de datos: PostgreSQL como único motor
+
+- **Cambio incompatible:** el motor de persistencia pasa a PostgreSQL exclusivamente. `DB_DRIVER=sqlite` deja de estar soportado y el default es `pg`; las instancias SQLite existentes se migran con `pgMigrateData` (conversión validada por conteos y sumas, con rescate de los respaldos ZIP legados `.sqlite`). La migración se hizo en pasos verificados: spike de equivalencia, fachada síncrona sobre worker (misma API de repositorios, sin tocar los servicios), DDL PostgreSQL en dos pasadas con triggers de integridad, gestor de bases con backups y demo en PG, suite dual PG con arranque verificado y migración de datos SQLite→PG.
+- **Modo schema para Postgres administrados**: con `PG_DB_MODE=schema`, cada instancia de la app vive en un schema de una única base física (para servicios que no permiten `CREATE DATABASE`, como Supabase). Crear, borrar, duplicar, respaldar y migrar instancias opera igual en este modo.
 - **Cambio incompatible:** las columnas marcadas `boolean` en los modelos pasan a tipo `boolean` nativo de PostgreSQL (antes `bigint` con valores 0/1). El paso registrado `booleanos_nativos_pg` convierte las bases existentes sin perder datos al actualizar. Sin impacto visible: la API `/api/v1` ya exponía estos campos como `true`/`false` nativos.
+- **Ajustes del motor**: el payload de impresión del spool se codifica en base64 (PostgreSQL no admite el NUL del pulso ESC/POS en texto), las instancias se rotulan según el motor activo, el historial de cambios queda bajo savepoint dentro de las transacciones (una reversión ya no deja filas fantasma) y las expresiones JSON usan cast a `jsonb` en PG.
+
+### Producción y MRP
+
+- **Centro de trabajo explícito por etapa**: cada etapa declara su centro de trabajo, con lote automático y compra consolidada; el alta se difiere hasta completar nombre y taller.
+- **Seguimiento en pantalla propia**: el seguimiento de producción salió de Abastecimiento a su pantalla, con modal de reparto horizontal y copia de insumos seleccionados.
+- **Reparto en órdenes chicas**: reparto con lote, snapshot de costos por etapa y estado derivado; al asignar una etapa se avisa al taller y los requerimientos se generan desde la curva («aviso al taller» y faltante vivo, con orden de compra borrador para insumos sin proveedor).
+- **Receta y requerimientos**: snapshot a costo y recálculo automático en borrador al editar la receta; el requerimiento se congela fuera del borrador salvo observaciones; el código `REQ` sale de la secuencia y la edición es segura.
+- **Impresión de órdenes**: el detalle de la orden de producción ocupa el ancho pleno y los documentos internos no llevan número de punto de venta.
+
+### Rendimiento
+
+- **Inventario N+1 previo a la migración**: escaneo de consultas dentro de bucles y batchificación de los tres caminos masivos detectados —edición masiva de precios por selección explícita, trazabilidad de inventario en dos consultas agrupadas y liquidación de comisiones a proveedores con usuarios y contactos precargados—, conservando orden, filtros y advertencias.
+
+### Seguridad y acceso
+
+- **Passkeys (WebAuthn)**: segundo factor con llave de acceso y acceso sin contraseña mediante passkey, con recordatorio suave de activación del segundo factor para roles sensibles y el enlace de «olvidé mi contraseña» visible en el login.
+
+### Ventas y facturación
+
+- **Facturación por fecha elegible y masiva**: emisión retroactiva por fecha elegible y en lote, con cobertura de comprobantes ARCA WSFEX, CAEA y FCE (exportación de granos).
+
+### Listados y formularios
+
+- **Copia por selección**: copiar filas de los listados con selector de columnas visibles (picker) y copia de columnas visibles en grillas.
+
+### Correcciones varias
+
+- **PostgreSQL**: handshake del worker sin esperas de 200 ms, planes preparados tras cambios de DDL y código de unicidad reconocido; el estado 3 de una respuesta de error del worker ya no se confunde con un error de arranque; el constructor de DDL respeta el dialecto SQLite real cuando se usa para el archivo de origen del migrador.
+- **Secuencias**: `ensure` devuelve la fila base sin punto de venta cuando corresponde.
+- **Sellos EOP**: parseo robusto de fechas `created_at` provenientes de PostgreSQL.
+- **Mercado Pago**: se ignoran referencias no numéricas al buscar por `meli_order_id`.
+- **Interfaz**: escapes visibles en las asignaciones `innerHTML` marcadas por la auditoría.
+- **Tests**: expectativa de segunda corrida de migraciones corregida, regex de DDL de `domain` actualizado a `bigint`, WARN simulados de `queryStats` silenciados durante la suite y tests renombrados por comportamiento, sin referencias a fases ni secciones.
+
+### CI e infraestructura
+
+- **Plantilla PG de tests**: plantilla compartida por corrida con timeouts de administración acotados; el runner usa PostgreSQL como service container con probe de conectividad (TCP → driver `pg` → fachada) e instala el driver `pg` reportando errores de arranque del worker.
+- **Actions en v7** para correr en Node 24 sin deprecación, **concurrencia 4** en la suite para reducir el tiempo de CI y workflow de purga sin hardcodear usuario ni dominio de Hostinger.
+- **Auditorías**: el motor único PostgreSQL quedó guardado en las reglas de arquitectura y en CI; la dependencia `pg` quedó justificada con pin exacto y `encodeURIComponent` reconocido por la auditoría de seguridad.
+
+### Documentación
+
+- **Roadmap reordenado**: pendientes repriorizados por valor/esfuerzo, especificación de lotes chicos de producción y firma electrónica en documentos de gestión como trabajo planificado.
+- **Guías por audiencia**: guía para contadores y accesos reorganizados en el mapa documental.
+- **Registro de la migración PG**: resultados del spike de Fase 0 en `PRODUCCION.md`, inventario N+1 y batchificaciones de Fase 0, y registro de Fase 1 (conexión y DDL ejecutados y verificados).
 
 ## v0.10.1 - 2026-12-28
 
