@@ -170,7 +170,7 @@ export class AsientoService {
       }
       if (!impCfg && Number(l.alicuota_iva || 0) > 0) {
         const ali = Number(l.alicuota_iva);
-        impCfg = (this.impuestos.findAll({ where: "tipo = 'iva' AND activo != 0" }) || [])
+        impCfg = (this.impuestos.findAll({ where: "tipo = 'iva' AND activo IS TRUE" }) || [])
           .find(c => Math.abs(Number(c.alicuota_defecto || 0) - ali) < 0.0001) || null;
       }
       const key = impCfg ? `imp:${impCfg.id}` : `ali:${Number(l.alicuota_iva || 0)}`;

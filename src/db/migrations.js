@@ -261,12 +261,12 @@ function migrateMultiEmpresaLegacy(db) {
       const vals = copyCols.map(k => (k === 'activa' ? 1 : legacy[k]));
       db.prepare(`INSERT INTO empresas (${copyCols.join(', ')}) VALUES (${copyCols.map(() => '?').join(', ')})`).run(...vals);
     } else {
-      db.prepare('INSERT INTO empresas (id, activa) VALUES (1, 1)').run();
+      db.prepare('INSERT INTO empresas (id, activa) VALUES (1, TRUE)').run();
     }
   }
   db.exec(`
     INSERT INTO usuario_empresas (usuario_id, empresa_id, es_default)
-    SELECT u.id, (SELECT MIN(id) FROM empresas), 1
+    SELECT u.id, (SELECT MIN(id) FROM empresas), TRUE
     FROM usuarios u
     WHERE NOT EXISTS (SELECT 1 FROM usuario_empresas ue WHERE ue.usuario_id = u.id)
     ON CONFLICT(usuario_id, empresa_id) DO NOTHING
@@ -326,7 +326,7 @@ function migrateCompositeUniqueTables(db) {
 }
 
 export function runSchemaDataMigrations(db) {
-  db.exec("UPDATE diarios SET es_fiscal = 1 WHERE caracter = 'fiscal' AND es_fiscal = 0");
+  db.exec("UPDATE diarios SET es_fiscal = TRUE WHERE caracter = 'fiscal' AND es_fiscal IS NOT TRUE");
   db.exec("UPDATE contactos SET condicion_iva = 'Consumidor Final' WHERE condicion_iva = 'consumidor_final'");
   normalizeCuentasTipo(db);
   refreshOutdatedViews(db);
@@ -335,7 +335,7 @@ export function runSchemaDataMigrations(db) {
     // El default historico de pref_enter_envia era 0 (Enter no enviaba); el
     // comportamiento por defecto pasa a Enter envia. La marca configurada
     // distingue al que ya eligio: solo se toca a quien nunca la configuro.
-    db.exec('UPDATE usuarios SET pref_enter_envia = 1, pref_enter_configurada = 1 WHERE pref_enter_configurada = 0');
+    db.exec('UPDATE usuarios SET pref_enter_envia = TRUE, pref_enter_configurada = TRUE WHERE pref_enter_configurada IS NOT TRUE');
   } catch { /* la columna puede no existir todavia en bases minimas de test */ }
   reconcileStockQuantsSchemaAndReserves(db);
 }
@@ -401,12 +401,12 @@ export function backfillVinculosProductoTienda(db) {
   const stmts = [
     // Espejos Woo vinculados (producto_id ERP ya resuelto al importar/publicar)
     `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-     SELECT empresa_id, 'woo', tienda_id, producto_id, CAST(woo_id AS TEXT), 0, '', 1
+     SELECT empresa_id, 'woo', tienda_id, producto_id, CAST(woo_id AS TEXT), 0, '', TRUE
      FROM woo_productos WHERE producto_id IS NOT NULL AND woo_id IS NOT NULL
      ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
     // Espejos MeLi vinculados
     `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-     SELECT empresa_id, 'meli', tienda_id, producto_id, meli_item_id, meli_variation_id, '', 1
+     SELECT empresa_id, 'meli', tienda_id, producto_id, meli_item_id, meli_variation_id, '', TRUE
      FROM meli_publicaciones WHERE producto_id IS NOT NULL AND meli_item_id IS NOT NULL AND meli_item_id <> ''
      ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
   ];
@@ -415,7 +415,7 @@ export function backfillVinculosProductoTienda(db) {
   if (prodCols.has('woo_id')) {
     stmts.push(
       `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-       SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(p.woo_id AS TEXT), 0, '', 1
+       SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(p.woo_id AS TEXT), 0, '', TRUE
        FROM productos p WHERE p.woo_id IS NOT NULL
        ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
     );
@@ -423,7 +423,7 @@ export function backfillVinculosProductoTienda(db) {
   if (pltCols.has('woo_id')) {
     stmts.push(
       `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-       SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(pt.woo_id AS TEXT), 0, '', 1
+       SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(pt.woo_id AS TEXT), 0, '', TRUE
        FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
        WHERE ${prodCols.has('woo_id') ? 'p.woo_id IS NULL AND ' : ''}pt.woo_id IS NOT NULL
        ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
@@ -433,7 +433,7 @@ export function backfillVinculosProductoTienda(db) {
     const varExpr = prodCols.has('meli_variation_id') ? 'COALESCE(p.meli_variation_id, 0)' : '0';
     stmts.push(
       `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-       SELECT COALESCE(p.empresa_id, 1), 'meli', ${tiendaDefault('meli_config', 'COALESCE(p.empresa_id, 1)')}, p.id, pt.meli_item_id, ${varExpr}, '', 1
+       SELECT COALESCE(p.empresa_id, 1), 'meli', ${tiendaDefault('meli_config', 'COALESCE(p.empresa_id, 1)')}, p.id, pt.meli_item_id, ${varExpr}, '', TRUE
        FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
        WHERE pt.meli_item_id IS NOT NULL AND pt.meli_item_id <> ''
        ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
@@ -726,19 +726,19 @@ export function consolidarSecuenciasCanonicas(db) {
   const placeholdersLegados = codigosLegados.map(() => '?').join(', ');
   const pendientes = db.prepare(`
     SELECT COUNT(*) AS n FROM secuencias
-    WHERE activo != 0 AND (
+    WHERE activo IS TRUE AND (
       codigo IN (${placeholdersLegados})
       OR codigo = 'remito'
-      OR (codigo LIKE 'cbte:%' AND punto_venta_id IS NULL AND usa_punto_venta != 0)
+      OR (codigo LIKE 'cbte:%' AND punto_venta_id IS NULL AND usa_punto_venta IS TRUE)
       OR EXISTS (
         SELECT 1 FROM secuencias s
         JOIN tipos_comprobante tc ON tc.code = substr(s.codigo, 6)
-        WHERE s.codigo LIKE 'cbte:%' AND tc.caracter = 'interno' AND s.activo != 0
-          AND (s.punto_venta_id IS NOT NULL OR s.usa_punto_venta != 0)
+        WHERE s.codigo LIKE 'cbte:%' AND tc.caracter = 'interno' AND s.activo IS TRUE
+          AND (s.punto_venta_id IS NOT NULL OR s.usa_punto_venta IS TRUE)
       )
       OR EXISTS (
         SELECT 1 FROM secuencias
-        WHERE codigo = 'operacion_stock' AND punto_venta_id IS NULL AND activo != 0
+        WHERE codigo = 'operacion_stock' AND punto_venta_id IS NULL AND activo IS TRUE
         GROUP BY empresa_id HAVING COUNT(*) > 1
       )
     )
@@ -752,7 +752,7 @@ export function consolidarSecuenciasCanonicas(db) {
     const empresas = db.prepare('SELECT id FROM empresas').all();
     const upsertSeq = db.prepare(`
       INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ${AHORA_SQL}, ${AHORA_SQL})
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ${AHORA_SQL}, ${AHORA_SQL})
       ON CONFLICT(empresa_id, codigo, punto_venta_id) DO UPDATE SET
         usa_punto_venta = excluded.usa_punto_venta,
         prefijo = excluded.prefijo,
@@ -760,22 +760,22 @@ export function consolidarSecuenciasCanonicas(db) {
         padding = excluded.padding,
         siguiente_numero = excluded.siguiente_numero,
         tipo_comprobante_code = excluded.tipo_comprobante_code,
-        activo = 1,
+        activo = TRUE,
         updated_at = ${AHORA_SQL}
     `);
     const insertOp = db.prepare(`
       INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at)
-      VALUES ('operacion_stock', ?, 'inventario', ?, ?, ?, ?, 0, NULL, '', 1, ?, ${AHORA_SQL}, ${AHORA_SQL})
+      VALUES ('operacion_stock', ?, 'inventario', ?, ?, ?, ?, FALSE, NULL, '', TRUE, ?, ${AHORA_SQL}, ${AHORA_SQL})
     `);
     const updateOp = db.prepare(`
-      UPDATE secuencias SET siguiente_numero = ?, activo = 1, updated_at = ${AHORA_SQL} WHERE id = ?
+      UPDATE secuencias SET siguiente_numero = ?, activo = TRUE, updated_at = ${AHORA_SQL} WHERE id = ?
     `);
 
     for (const emp of empresas) {
       const empresaId = Number(emp.id);
-      const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo != 0 ORDER BY numero ASC").all(empresaId);
+      const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo IS TRUE ORDER BY numero ASC").all(empresaId);
       if (!pvs.length) continue;
-      const tipos = db.prepare("SELECT code, nombre, label, prefijo, caracter FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
+      const tipos = db.prepare("SELECT code, nombre, label, prefijo, caracter FROM tipos_comprobante WHERE activo IS TRUE AND COALESCE(usa_ventas, true) IS TRUE").all();
       const filasSeq = db.prepare('SELECT * FROM secuencias WHERE empresa_id = ?').all(empresaId);
       const porCodigoPv = (codigo, pvId) => filasSeq.find(s => s.codigo === codigo && Number(s.punto_venta_id || 0) === Number(pvId || 0)) || null;
       const globalDe = (codigo) => porCodigoPv(codigo, null);
@@ -796,15 +796,15 @@ export function consolidarSecuenciasCanonicas(db) {
             || filasSeq.filter(f => f.codigo === canonico || (legado && f.codigo === legado))
               .reduce((a, b) => (Number(b.siguiente_numero || 0) > Number(a?.siguiente_numero || 0) ? b : a), null);
           if (principal) {
-            db.prepare(`UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, activo = 1, updated_at = ${AHORA_SQL} WHERE id = ?`)
+            db.prepare(`UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = FALSE, siguiente_numero = ?, activo = TRUE, updated_at = ${AHORA_SQL} WHERE id = ?`)
               .run(siguienteInterno, principal.id);
             for (const extra of filasInternas) {
               if (extra.id !== principal.id) {
-                db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
+                db.prepare(`UPDATE secuencias SET activo = FALSE, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
               }
             }
           } else {
-            db.prepare(`INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at) VALUES (?, ?, 'ventas', ?, '', 8, ?, 0, NULL, ?, 1, ?, ${AHORA_SQL}, ${AHORA_SQL})`)
+            db.prepare(`INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at) VALUES (?, ?, 'ventas', ?, '', 8, ?, FALSE, NULL, ?, TRUE, ?, ${AHORA_SQL}, ${AHORA_SQL})`)
               .run(canonico, `Comprobante ${tc.label || tc.nombre || tc.code}`, tc.prefijo || String(tc.code).replace(/-/g, ''), siguienteInterno, tc.code, empresaId);
           }
           consolidadas += 1;
@@ -855,7 +855,7 @@ export function consolidarSecuenciasCanonicas(db) {
         updateOp.run(siguienteOp, principalOp.id);
         for (const extra of globalesOp) {
           if (extra.id !== principalOp.id) {
-            db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
+            db.prepare(`UPDATE secuencias SET activo = FALSE, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
           }
         }
       } else {
@@ -870,7 +870,7 @@ export function consolidarSecuenciasCanonicas(db) {
       }
       consolidadas += 1;
 
-      const desactivar = db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ? AND empresa_id = ? AND activo != 0`);
+      const desactivar = db.prepare(`UPDATE secuencias SET activo = FALSE, updated_at = ${AHORA_SQL} WHERE id = ? AND empresa_id = ? AND activo IS TRUE`);
       const idsDesactivar = new Set();
       const codigosInternos = new Set(tipos.filter(t => t.caracter === 'interno').map(t => t.code));
       for (const legado of codigosProcesados) {
@@ -926,11 +926,11 @@ export function ajustarSecuenciasInternasSinPv(db) {
           || prefijoFinal !== principal.prefijo
           || filas.some(f => f.id !== principal.id && Number(f.activo) !== 0);
         if (!necesitaCambio) continue;
-        db.prepare(`UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, prefijo = ?, activo = 1, updated_at = ${AHORA_SQL} WHERE id = ?`)
+        db.prepare(`UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = FALSE, siguiente_numero = ?, prefijo = ?, activo = TRUE, updated_at = ${AHORA_SQL} WHERE id = ?`)
           .run(siguienteFinal, prefijoFinal, principal.id);
         for (const extra of filas) {
           if (extra.id !== principal.id && Number(extra.activo) !== 0) {
-            db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
+            db.prepare(`UPDATE secuencias SET activo = FALSE, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
           }
         }
         ajustadas += 1;
@@ -946,10 +946,10 @@ export function ajustarSecuenciasInternasSinPv(db) {
 export function verificarConsolidacionSecuencias(db) {
   const desvios = [];
   const empresas = db.prepare('SELECT id FROM empresas').all();
-  const tipos = db.prepare("SELECT code, caracter FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
+  const tipos = db.prepare("SELECT code, caracter FROM tipos_comprobante WHERE activo IS TRUE AND COALESCE(usa_ventas, true) IS TRUE").all();
   for (const emp of empresas) {
     const empresaId = Number(emp.id);
-    const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo != 0 ORDER BY numero ASC").all(empresaId);
+    const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo IS TRUE ORDER BY numero ASC").all(empresaId);
     const filasSeq = db.prepare("SELECT codigo, punto_venta_id, siguiente_numero, activo, usa_punto_venta FROM secuencias WHERE empresa_id = ?").all(empresaId);
     for (const tc of tipos) {
       if (tc.caracter === 'interno') {
@@ -1075,7 +1075,7 @@ export function normalizarCuentasTotalizadoras(db) {
       }
 
       if (Number(padre.imputable) !== 0) {
-        updPlan('UPDATE plan_cuentas SET imputable = 0 WHERE id = ?').run(padre.id);
+        updPlan('UPDATE plan_cuentas SET imputable = FALSE WHERE id = ?').run(padre.id);
       }
       normalizadas++;
     }
@@ -1193,9 +1193,9 @@ export function backfillCodigoRequerimientos(db) {
     "SELECT id, siguiente_numero FROM secuencias WHERE codigo = 'requerimiento' AND COALESCE(empresa_id, 1) = ? AND punto_venta_id IS NULL LIMIT 1",
   );
   const insSeq = db.prepare(
-    "INSERT INTO secuencias (empresa_id, codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, formato_anio, anio_vigente, activo) VALUES (?, 'requerimiento', 'Requerimientos de Producción', 'produccion', 'REQ-', '', 6, ?, 0, 1, ?, 1)",
+    "INSERT INTO secuencias (empresa_id, codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, formato_anio, anio_vigente, activo) VALUES (?, 'requerimiento', 'Requerimientos de Producción', 'produccion', 'REQ-', '', 6, ?, FALSE, TRUE, ?, TRUE)",
   );
-  const updSeq = db.prepare('UPDATE secuencias SET siguiente_numero = ?, formato_anio = 1, anio_vigente = ? WHERE id = ?');
+  const updSeq = db.prepare('UPDATE secuencias SET siguiente_numero = ?, formato_anio = TRUE, anio_vigente = ? WHERE id = ?');
   const maxPorEmpresa = db.prepare("SELECT COALESCE(MAX(requerimiento), 0) AS mx FROM requerimientos WHERE COALESCE(empresa_id, 1) = ?");
   const porEmpresa = new Map();
   for (const f of filas) {
@@ -1230,7 +1230,7 @@ export function activarFormatoAnioSecuencias(db) {
   if (!cols.has('formato_anio') || !cols.has('anio_vigente')) return false;
   const anioActual = new Date().getFullYear();
   const r = db.prepare(
-    "UPDATE secuencias SET formato_anio = 1, anio_vigente = CASE WHEN COALESCE(anio_vigente, 0) = 0 THEN ? ELSE anio_vigente END WHERE codigo IN ('requerimiento', 'orden', 'orden_compra') AND COALESCE(usa_punto_venta, 0) = 0",
+    "UPDATE secuencias SET formato_anio = TRUE, anio_vigente = CASE WHEN COALESCE(anio_vigente, 0) = 0 THEN ? ELSE anio_vigente END WHERE codigo IN ('requerimiento', 'orden', 'orden_compra') AND usa_punto_venta IS NOT TRUE",
   ).run(anioActual);
   return Number(r?.changes || 0) > 0;
 }
@@ -1298,6 +1298,36 @@ export function backfillCentroTrabajoEtapas(db) {
   return cambios > 0;
 }
 
+/**
+ * Convierte a `boolean` nativo de PG las columnas que el modelo marca
+ * `boolean: true` y que en bases existentes quedaron `bigint` (eran INTEGER
+ * en la era SQLite). En bases nuevas el DDL ya las crea boolean y el paso
+ * solo se registra. Va primero: el resto de los pasos ya opera sobre
+ * booleanos (literales `IS TRUE`, defaults `true/false`).
+ */
+export function convertirBooleanosNativos(db) {
+  let cambios = 0;
+  for (const model of Object.values(MODELS)) {
+    if (!model?.table || !model?.fields) continue;
+    if (!existeTabla(db, model.table)) continue;
+    for (const [name, f] of Object.entries(model.fields)) {
+      if (!f.boolean) continue;
+      const tipo = db.prepare(
+        "SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? AND column_name = ?",
+      ).get(model.table, name)?.data_type;
+      if (!tipo || String(tipo).toLowerCase() === 'boolean') continue;
+      db.exec(`ALTER TABLE "${model.table}" ALTER COLUMN "${name}" TYPE boolean USING (COALESCE("${name}" <> 0, false))`);
+      if (f.default !== undefined) {
+        const def = f.default === null ? 'NULL'
+          : (f.default === true || f.default === 1 || f.default === '1' || f.default === 'true') ? 'true' : 'false';
+        db.exec(`ALTER TABLE "${model.table}" ALTER COLUMN "${name}" SET DEFAULT ${def}`);
+      }
+      cambios += 1;
+    }
+  }
+  return true;
+}
+
 export function runPostSchemaMigrations(db) {
   const resultados = [];
   const paso = (id, fn, opciones) => {
@@ -1305,6 +1335,7 @@ export function runPostSchemaMigrations(db) {
     resultados.push(resultado);
     return resultado;
   };
+  paso('booleanos_nativos_pg', () => convertirBooleanosNativos(db));
   paso('multi_empresa_legacy', () => migrateMultiEmpresaLegacy(db));
   // composite_unique_tables maneja sus propios PRAGMA/BEGIN: no se envuelve.
   paso('composite_unique_tables', () => migrateCompositeUniqueTables(db), { transaccional: false });

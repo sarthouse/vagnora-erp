@@ -228,7 +228,7 @@ export class MailService {
     const payload = this._payloadFirma(b);
     this.firmas.validate(payload);
     return this.firmas.transaction(() => {
-      if (payload.es_default === 1) this._quitarDefaultFirma();
+      if (Number(payload.es_default) === 1) this._quitarDefaultFirma();
       const id = this.firmas.create(payload, user);
       return this.firmas.findById(id);
     });
@@ -240,7 +240,7 @@ export class MailService {
     const payload = this._payloadFirma(b, ex);
     this.firmas.validate(payload, { partial: true });
     return this.firmas.transaction(() => {
-      if (payload.es_default === 1) this._quitarDefaultFirma(ex.id);
+      if (Number(payload.es_default) === 1) this._quitarDefaultFirma(ex.id);
       return this.firmas.update(Number(id), payload, user);
     });
   }

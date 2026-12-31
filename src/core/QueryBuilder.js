@@ -53,9 +53,9 @@ export class QueryBuilder {
     if (this._incluirArchivadas) return null;
     const archivablePorModelo = Boolean(this._model?.archivable && this._model?.fields?.archivado);
     if (!archivablePorModelo && !this._excluirArchivadas) return null;
-    if (this._alias) return `${this._alias}.archivado = 0`;
-    if (this._joins.length) return this._table ? `${this._table}.archivado = 0` : null;
-    return 'archivado = 0';
+    if (this._alias) return `${this._alias}.archivado IS NOT TRUE`;
+    if (this._joins.length) return this._table ? `${this._table}.archivado IS NOT TRUE` : null;
+    return 'archivado IS NOT TRUE';
   }
 
   /** Único punto de prepare: convierte placeholders según el dialecto activo (§6). */

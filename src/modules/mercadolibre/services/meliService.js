@@ -194,7 +194,7 @@ export function saveMeliConfig(b = {}, user = null) {
     meliConfigRepo.validate(patch);
     savedId = meliConfigRepo.create(patch, user);
   }
-  if (patch.es_default === 1 && savedId) {
+  if (Number(patch.es_default) === 1 && savedId) {
     for (const s of meliConfigRepo.query().all()) {
       if (s.id !== savedId && Number(s.es_default)) {
         meliConfigRepo.update(s.id, { es_default: 0 }, user);

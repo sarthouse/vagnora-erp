@@ -3,9 +3,11 @@ import { ahoraSql, columnasDeTabla } from '../db/dialect.js';
 /** Mapeo de tipos del modelo a Postgres (REAL como double, TEXT JSON queda texto).
  * Con dialect='sqlite' se conservan los tipos del modelo: solo lo usa el
  * migrador de datos para crear archivos SQLite de origen (tests). */
-export function tipoColumnaSql(tipo, dialect = 'pg') {
+export function tipoColumnaSql(tipo, dialect = 'pg', esBooleano = false) {
   const t = String(tipo || 'TEXT').toUpperCase();
   if (dialect === 'sqlite') return t;
+  // Campo marcado boolean: tipo nativo PG (1 byte) en vez de bigint.
+  if (esBooleano) return 'boolean';
   if (t === 'REAL') return 'double precision';
   // bigint en todo INTEGER: hay datos reales >2^31 (ids externos).
   if (t === 'INTEGER') return 'bigint';
@@ -13,8 +15,12 @@ export function tipoColumnaSql(tipo, dialect = 'pg') {
   return t;
 }
 
-function formatDefault(val, dialect = 'pg') {
+function formatDefault(val, dialect = 'pg', esBooleano = false) {
   if (val === undefined) return '';
+  if (esBooleano && dialect !== 'sqlite') {
+    if (val === null) return ' DEFAULT NULL';
+    return (val === true || val === 1 || val === '1' || val === 'true') ? ' DEFAULT true' : ' DEFAULT false';
+  }
   if (val === null) return ' DEFAULT NULL';
   if (typeof val === 'number') return ` DEFAULT ${val}`;
   if (typeof val === 'string') {
@@ -38,11 +44,11 @@ export function buildCreateTableSql(model, dialect = 'pg') {
   }
 
   for (const [name, f] of Object.entries(model.fields || {})) {
-    let col = `${name} ${tipoColumnaSql(f.type || 'TEXT', dialect)}`;
+    let col = `${name} ${tipoColumnaSql(f.type || 'TEXT', dialect, Boolean(f.boolean))}`;
     if (f.primaryKey) col += ' PRIMARY KEY';
     if (f.unique) col += ' UNIQUE';
     if (f.notNull) col += ' NOT NULL';
-    if (f.default !== undefined) col += formatDefault(f.default, dialect);
+    if (f.default !== undefined) col += formatDefault(f.default, dialect, Boolean(f.boolean));
     if (f.references) {
       col += ` REFERENCES ${f.references}`;
       if (f.onDelete) col += ` ON DELETE ${f.onDelete}`;
@@ -168,7 +174,7 @@ export function syncModelColumns(db, models) {
 
     for (const [name, f] of Object.entries(model.fields)) {
       if (existing.has(name)) continue;
-      const type = tipoColumnaSql(f.type || 'TEXT');
+      const type = tipoColumnaSql(f.type || 'TEXT', 'pg', Boolean(f.boolean));
       const isNonConstantDefault = typeof f.default === 'string' && f.default.startsWith('(') && f.default.endsWith(')');
       let ddl = type;
 
@@ -176,7 +182,7 @@ export function syncModelColumns(db, models) {
         if (f.notNull && f.default !== null) {
           ddl += ' NOT NULL';
         }
-        ddl += formatDefault(f.default);
+        ddl += formatDefault(f.default, 'pg', Boolean(f.boolean));
       }
 
       agregar(model.table, name, ddl.replace(/\bINTEGER\b/g, 'bigint').replace(/\bTEXT\b/g, 'text'));
@@ -226,7 +232,7 @@ export function validateAgainstModel(model, data = {}, { partial = false } = {})
 
     let val = data[name];
     if (f.boolean) {
-      out[name] = val ? 1 : 0;
+      out[name] = (val === true || val === 1 || val === '1' || val === 'true');
       continue;
     }
 

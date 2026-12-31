@@ -247,7 +247,7 @@ describe('Contabilidad, Notas de Crédito/Débito y Remito Unificado', () => {
       });
       const retailProds = prodSvc.listProductos({ plantilla_id: retailPltId, se_vende: 1 });
       assert.equal(retailProds.length, 1);
-      assert.equal(retailProds[0].se_vende, 1);
+      assert.equal(retailProds[0].se_vende, true);
 
       const vtaRetailId = ventaSvc.createVenta({
         contacto_id: cliId,

@@ -59,8 +59,8 @@ describe('SSOT Schema-as-Data & Validación', () => {
       es_cliente: false,
     });
     assert.equal(clean.nombre, 'Proveedor A');
-    assert.equal(clean.es_proveedor, 1);
-    assert.equal(clean.es_cliente, 0);
+    assert.equal(clean.es_proveedor, true);
+    assert.equal(clean.es_cliente, false);
   });
 });
 

@@ -146,7 +146,7 @@ export class BaseRepository {
       finalParams.push(empId);
     }
     if (this._esArchivable() && !incluirArchivadas) {
-      finalWhere = `(${finalWhere}) AND archivado = 0`;
+      finalWhere = `(${finalWhere}) AND archivado IS NOT TRUE`;
     }
     const rows = this._prepare(
       `SELECT * FROM ${this.table} WHERE ${finalWhere} ORDER BY ${orderBy}${limitSql}`)

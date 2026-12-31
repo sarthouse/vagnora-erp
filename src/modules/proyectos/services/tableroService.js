@@ -136,7 +136,7 @@ export class ProyectoTableroService {
     };
     this.tableroRepo.validate(payload);
     const id = this.tableroRepo.create(payload, user);
-    if (payload.es_default === 1) this._limpiarDefaults(id, payload.usuario_id);
+    if (Number(payload.es_default) === 1) this._limpiarDefaults(id, payload.usuario_id);
     return id;
   }
 
@@ -157,7 +157,7 @@ export class ProyectoTableroService {
     };
     this.tableroRepo.validate(payload, { partial: true });
     this.tableroRepo.update(ex.id, payload, user);
-    if (payload.es_default === 1) this._limpiarDefaults(ex.id, usuarioId);
+    if (Number(payload.es_default) === 1) this._limpiarDefaults(ex.id, usuarioId);
     return true;
   }
 

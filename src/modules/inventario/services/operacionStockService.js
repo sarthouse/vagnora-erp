@@ -288,7 +288,7 @@ function applyOperacionMovements(op, lineas, reverse = false, user = null) {
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .where('p.id', Number(l.producto_id))
       .get();
-    if (!reverse && prod?.requiere_lote === 1 && !l.lote_id && !(l.lote || '').trim()) {
+    if (!reverse && Number(prod?.requiere_lote) === 1 && !l.lote_id && !(l.lote || '').trim()) {
       throw new Error(`El producto "${prod.nombre}" requiere especificar un lote.`);
     }
     const qtyStock = prod

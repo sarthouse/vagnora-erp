@@ -1267,7 +1267,7 @@ export function listUsuarios() {
     .where('u.username', '<>', 'vagnora.bot')
     .select(
       "u.id, u.username, u.nombre, u.email, u.firma_correo, u.grupo_id, u.contacto_id, u.activo, u.totp_activo, u.created_at, u.updated_at",
-      "COALESCE(g.nombre, 'Sin grupo') as grupo_nombre, COALESCE(g.es_admin, 0) as es_admin",
+      "COALESCE(g.nombre, 'Sin grupo') as grupo_nombre, COALESCE(g.es_admin, FALSE) as es_admin",
       "COALESCE(c.nombre, '') as contacto_nombre, COALESCE(c.tipo_documento, 'DNI') as contacto_tipo_doc, COALESCE(c.cuit, '') as contacto_cuit, COALESCE(c.direccion, '') as contacto_direccion"
     )
     .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
@@ -1370,7 +1370,7 @@ export function createUsuario(b, actor = null) {
 
 export function updateUsuario(id, b, actor = null) {
   const ex = usuarioRepo.query('u')
-    .select('u.*, COALESCE(g.es_admin, 0) as es_admin')
+    .select('u.*, COALESCE(g.es_admin, FALSE) as es_admin')
     .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
     .where('u.id', id)
     .get();

@@ -6,7 +6,7 @@
 
 ## Sin publicar (dev)
 
-Sin cambios todavía.
+- **Cambio incompatible:** las columnas marcadas `boolean` en los modelos pasan a tipo `boolean` nativo de PostgreSQL (antes `bigint` con valores 0/1). El paso registrado `booleanos_nativos_pg` convierte las bases existentes sin perder datos al actualizar. Sin impacto visible: la API `/api/v1` ya exponía estos campos como `true`/`false` nativos.
 
 ## v0.10.1 - 2026-12-28
 

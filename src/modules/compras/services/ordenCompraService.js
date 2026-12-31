@@ -203,7 +203,7 @@ export class OrdenCompraService {
     .select(
       'oc.*',
       "COALESCE(c.nombre, '') as proveedor_nombre",
-      "COALESCE(c.es_proveedor_a_definir, 0) as proveedor_a_definir",
+      "COALESCE(c.es_proveedor_a_definir, FALSE) as proveedor_a_definir",
       '(SELECT COUNT(*) FROM orden_compra_lineas l WHERE l.orden_compra_id = oc.id) as cantidad_items',
       "(SELECT numero FROM compras WHERE id = oc.compra_id) as compra_numero",
     )
@@ -218,7 +218,7 @@ export class OrdenCompraService {
 
   getOrdenCompraById(id) {
   const orden = ocRepo.query('oc')
-    .select('oc.*', "COALESCE(c.nombre, '') as proveedor_nombre", "COALESCE(c.cuit, '') as proveedor_cuit", "COALESCE(c.telefono, '') as proveedor_telefono", "COALESCE(c.email, '') as proveedor_email", "COALESCE(c.es_proveedor_a_definir, 0) as proveedor_a_definir")
+    .select('oc.*', "COALESCE(c.nombre, '') as proveedor_nombre", "COALESCE(c.cuit, '') as proveedor_cuit", "COALESCE(c.telefono, '') as proveedor_telefono", "COALESCE(c.email, '') as proveedor_email", "COALESCE(c.es_proveedor_a_definir, FALSE) as proveedor_a_definir")
     .leftJoin('contactos', 'c', 'c.id', 'oc.proveedor_id')
     .where('oc.id', Number(id))
     .get();

@@ -33,7 +33,7 @@ test('Mail bindings: CRUD con anti-spam por defecto, duplicados y aislamiento po
     const creado = bindings.createBinding({
       evento: 'venta.confirmada', plantilla_id: plantilla.id, destinatario_tipo: 'contacto_entidad',
     });
-    assert.equal(creado.activo, 0, 'ningun binding nace activo');
+    assert.equal(creado.activo, false, 'ningun binding nace activo');
     assert.ok(creado.creado_en && creado.actualizado_en);
 
     assert.throws(
@@ -50,7 +50,7 @@ test('Mail bindings: CRUD con anti-spam por defecto, duplicados y aislamiento po
     );
 
     const actualizado = bindings.updateBinding(creado.id, { activo: 1 });
-    assert.equal(actualizado.activo, 1);
+    assert.equal(actualizado.activo, true);
     assert.equal(bindings.listBindings({ evento: 'venta.confirmada', soloActivos: true }).length, 1);
     assert.equal(bindings.listBindings({ evento: 'venta.confirmada' }).length, 1);
 
@@ -96,7 +96,7 @@ test('Mail bindings: venta.confirmada con binding activo encola en mail_envios c
     assert.ok(envio.cuerpo_html.includes('Hola Cliente Mail'));
     assert.ok(envio.cuerpo_html.includes('1500'));
     assert.equal(envio.estado, 'Fallido', 'queda encolado para el worker de correo');
-    assert.equal(envio.pendiente_reintento, 1);
+    assert.equal(envio.pendiente_reintento, true);
     assert.equal(Number(envio.plantilla_id), Number(plantilla.id));
   });
 });
@@ -156,7 +156,7 @@ test('Mail bindings: suscripcion.ciclo_generado encola con cliente, periodo, tot
     const creado = bindings.createBinding({
       evento: 'suscripcion.ciclo_generado', plantilla_id: plantillaSusc.id, destinatario_tipo: 'contacto_entidad',
     });
-    assert.equal(creado.activo, 0);
+    assert.equal(creado.activo, false);
     assert.deepEqual(
       bindings.procesarEvento('suscripcion.ciclo_generado', { contacto_id: contactoId, descripcion: 'Abono', periodo: '2026-12', total: 1210, venta_id: 77, link_pago: 'https://mp.test/x' }),
       [],

@@ -466,7 +466,7 @@ test('WooCommerce: corte histórico, modo mock ACID, desglose IVA fiscal y WOO_P
     assert.equal(resHist.es_historico, true);
     assert.equal(resHist.venta_id, null);
     const pHist = wooSvc.wooPedidoRepo.findById(resHist.pedido_id);
-    assert.equal(pHist.es_historico, 1);
+    assert.equal(pHist.es_historico, true);
     assert.equal(pHist.sync_estado, 'historico');
     // El histórico conserva el comprador para poder mostrar nombre/dirección.
     assert.ok(pHist.contacto_id > 0);
@@ -493,7 +493,7 @@ test('WooCommerce: corte histórico, modo mock ACID, desglose IVA fiscal y WOO_P
     assert.ok(venta.observaciones.includes('Entregar por la tarde'));
 
     const pVig = wooSvc.wooPedidoRepo.findById(resVig.pedido_id);
-    assert.equal(pVig.has_backorder, 1);
+    assert.equal(pVig.has_backorder, true);
 
     // 3) Importación Mock/Testing y limpieza ACID
     const resMock = wooSvc.importarPedidosMock([
@@ -509,7 +509,7 @@ test('WooCommerce: corte histórico, modo mock ACID, desglose IVA fiscal y WOO_P
     ]);
     assert.equal(resMock.count, 1);
     const pMock = wooSvc.wooPedidoRepo.query().where('woo_id', 7003).get();
-    assert.equal(pMock.es_mock, 1);
+    assert.equal(pMock.es_mock, true);
     assert.equal(pMock.sync_estado, 'mock');
     assert.equal(pMock.venta_id, null);
 
@@ -753,7 +753,7 @@ test('WooCommerce: analítica, detalle pedido + WOO_PEDIDO_SM, importarProductoD
     });
 
     const det = wooSvc.getWooPedidoDetalle(resPed.pedido_id);
-    assert.equal(det.has_backorder, 1);
+    assert.equal(det.has_backorder, true);
     assert.equal(det.line_items[0].local_sku, 'IMP-VAR-38');
     assert.equal(det.meta_data[0].key, '_billing_dni');
     assert.ok(det.allowed_transitions.includes('completed'));

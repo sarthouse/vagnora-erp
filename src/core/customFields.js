@@ -105,7 +105,7 @@ export function validateAndMergeCustomFieldsForDb(db, entidad, existingJson, pat
   if (!db) return JSON.stringify(parseCustomFields(patchObj));
   let defs = [];
   try {
-    defs = db.prepare('SELECT * FROM custom_field_defs WHERE entidad = ? AND activo = 1 ORDER BY orden ASC, id ASC').all(entidad);
+    defs = db.prepare('SELECT * FROM custom_field_defs WHERE entidad = ? AND activo IS TRUE ORDER BY orden ASC, id ASC').all(entidad);
   } catch {
     return JSON.stringify({ ...parseCustomFields(existingJson), ...parseCustomFields(patchObj) });
   }

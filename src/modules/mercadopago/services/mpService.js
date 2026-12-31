@@ -922,7 +922,7 @@ export class MercadoPagoService {
       this.mpConfigRepo.validate(patch);
       savedId = this.mpConfigRepo.create(patch, user);
     }
-    if (patch.es_default === 1 && savedId) {
+    if (Number(patch.es_default) === 1 && savedId) {
       for (const otra of this.mpConfigRepo.query().all()) {
         if (otra.id !== savedId && Number(otra.es_default)) {
           this.mpConfigRepo.update(otra.id, { es_default: 0 }, user);

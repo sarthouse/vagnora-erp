@@ -226,7 +226,7 @@ export class SlackNotificacionesService {
       payload.signing_secret_enc = esMascaraSigning ? '' : encryptSecret(signingPlano);
       id = this.webhookRepo.create(payload, user);
     }
-    if (payload.es_default === 1) {
+    if (Number(payload.es_default) === 1) {
       for (const otro of this.webhookRepo.query().all()) {
         if (otro.id !== id && Number(otro.es_default) === 1) this.webhookRepo.update(otro.id, { es_default: 0 }, user);
       }

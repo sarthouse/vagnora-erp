@@ -175,6 +175,7 @@ export function migrarSqliteAPg({ origenSqlite, destinoApp, force = false, dryRu
       if (!nSrc) continue;
       const colsFuente = columnasDeFuente(src, tabla);
       for (const [campo, f] of Object.entries(model.fields || {})) {
+        if (f.boolean) continue; // SUM(boolean) no existe en PG; el conteo ya cubre filas
         const tipo = String(f.type || '').toUpperCase();
         if (tipo !== 'INTEGER' && tipo !== 'REAL') continue;
         if (!colsFuente.includes(campo)) continue;
