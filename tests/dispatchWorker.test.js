@@ -64,14 +64,14 @@ test('DispatchWorker: reintenta un mail vencido y corta al llegar al tope de int
     const ok = mailSvc.envios.findById(idOk);
     assert.equal(ok.estado, 'Enviado');
     assert.equal(ok.intentos, 2);
-    assert.equal(ok.pendiente_reintento, 0);
+    assert.equal(ok.pendiente_reintento, false);
 
     const tope = mailSvc.envios.findById(idTope);
-    assert.equal(tope.pendiente_reintento, 0, 'al llegar al tope deja de ser reintentable');
+    assert.equal(tope.pendiente_reintento, false, 'al llegar al tope deja de ser reintentable');
     assert.match(tope.error, /Reintentos agotados/);
 
     const futuro = mailSvc.envios.findById(idFuturo);
-    assert.equal(futuro.pendiente_reintento, 1, 'el no vencido no se toca');
+    assert.equal(futuro.pendiente_reintento, true, 'el no vencido no se toca');
     assert.equal(smtpCalls, 1, 'solo se reintento el vencido bajo el tope');
 
     assert.equal(status.colas.mail.procesados, 1);

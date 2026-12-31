@@ -53,7 +53,7 @@ test('Snapshot de requerimiento: precio a costo y recálculo automático solo en
     assert.equal(snapBorrador.length, 1);
     assert.equal(snapBorrador[0].cantidad_requerida, 15);
     assert.equal(snapBorrador[0].subtotal, 1500);
-    assert.equal(snapBorrador[0].comprado, 1, 'el tilde Comprado se preserva al recalcular');
+    assert.equal(snapBorrador[0].comprado, true, 'el tilde Comprado se preserva al recalcular');
 
     // El confirmado queda congelado con la snapshot original.
     const snapConfirmado = insumoRepo.query().where('requerimiento_id', confirmado.id).all();

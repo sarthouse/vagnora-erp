@@ -64,7 +64,7 @@ test('Spool: CRUD impresoras multiempresa, envío ZPL con mock adapter, error + 
       destino: '192.168.1.50:9100',
       es_default: 1,
     });
-    assert.equal(imp1.es_default, 1);
+    assert.equal(imp1.es_default, true);
 
     runWithEmpresa(emp2Id, () => {
       assert.equal(spool.listImpresoras().length, 0);

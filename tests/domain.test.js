@@ -37,7 +37,7 @@ describe('SSOT Schema-as-Data & Validación', () => {
   it('genera DDL y columnas escribibles desde MODELS', () => {
     const sql = buildCreateTableSql(MODELS.producto_plantillas);
     assert.match(sql, /CREATE TABLE IF NOT EXISTS producto_plantillas/);
-    assert.match(sql, /categoria_id bigint REFERENCES categorias\(id\) ON DELETE SET NULL/);
+    assert.match(sql, /categoria_id integer REFERENCES categorias\(id\) ON DELETE SET NULL/);
     const cols = getWritableColumns(MODELS.contactos);
     assert.ok(cols.includes('es_proveedor'));
     assert.ok(cols.includes('es_cliente'));

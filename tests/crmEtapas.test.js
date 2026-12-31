@@ -76,7 +76,7 @@ test('CRM etapas: no se puede dejar el pipeline sin etapas abiertas activas', as
     assert.ok(ultima, 'queda exactamente una abierta');
     assert.throws(() => svc.updateEtapa(ultima.id, { activa: 0 }), /al menos una etapa abierta activa/);
     assert.throws(() => svc.updateEtapa(ultima.id, { tipo: 'ganada' }), /al menos una etapa abierta activa/);
-    assert.equal(svc.updateEtapa(ultima.id, { activa: 1 }).activa, 1);
+    assert.equal(svc.updateEtapa(ultima.id, { activa: 1 }).activa, true);
   });
 });
 

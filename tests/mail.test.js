@@ -32,7 +32,7 @@ test('Correo: plantilla + firma por defecto, envio registrado y variables escapa
       contenido_html: '<p>Equipo de <strong>Vagnora</strong></p>',
       es_default: 1,
     });
-    assert.equal(svc.getFirma(firmaVieja.id).es_default, 0, 'solo una firma puede ser la predeterminada');
+    assert.equal(svc.getFirma(firmaVieja.id).es_default, false, 'solo una firma puede ser la predeterminada');
 
     const plantilla = svc.createPlantilla({
       nombre: 'Saludo',
@@ -145,7 +145,7 @@ test('Correo: adjuntos del servidor y nuevos persisten para reintentar un envio 
     let envios = svc.listEnvios({ contacto_id: contactoId });
     assert.equal(envios.length, 1);
     assert.equal(envios[0].estado, 'Fallido');
-    assert.equal(envios[0].pendiente_reintento, 1);
+    assert.equal(envios[0].pendiente_reintento, true);
     assert.equal(envios[0].intentos, 1);
     assert.ok(envios[0].proximo_reintento_at, 'queda programado el proximo reintento');
     assert.equal(envios[0].adjuntos.length, 2);
@@ -157,7 +157,7 @@ test('Correo: adjuntos del servidor y nuevos persisten para reintentar un envio 
     const reintento = await svc.reintentarEnvio(envios[0].id, admin.user);
     assert.equal(reintento.estado, 'Enviado');
     assert.equal(reintento.intentos, 2);
-    assert.equal(reintento.pendiente_reintento, 0);
+    assert.equal(reintento.pendiente_reintento, false);
     assert.equal(capturados.length, 1);
     assert.deepEqual(
       capturados[0].attachments.map(a => a.filename).sort(),
@@ -280,7 +280,7 @@ test('Campañas: segmento de clientes encola en mail_envios respetando empresa',
     const enviada = campanas.enviarCampana(campana.id);
     assert.equal(enviada.estado, 'Encolada');
     assert.equal(enviada.total_destinatarios, 2);
-    const encolados = svc.envios.query().where('estado', 'Fallido').all().filter((e) => e.pendiente_reintento === 1 && String(e.asunto || '').startsWith('Promo'));
+    const encolados = svc.envios.query().where('estado', 'Fallido').all().filter((e) => Number(e.pendiente_reintento) === 1 && String(e.asunto || '').startsWith('Promo'));
     assert.equal(encolados.length, 2);
   });
 });

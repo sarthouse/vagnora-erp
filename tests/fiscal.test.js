@@ -285,7 +285,7 @@ test('diarios.es_fiscal + planCuentasTemplates: bloquea factura fiscal en diario
       const res = applyPlanCuentasTemplate(db, 'monotributo');
       assert.equal(res.plantilla, 'monotributo');
       const ivaDeb = planCuentasRepo.query().where('codigo', '2.1.02').get();
-      assert.equal(ivaDeb.activo, 0);
+      assert.equal(ivaDeb.activo, false);
   });
 });
 
@@ -347,7 +347,7 @@ function makeTicketSvc({ emitir, configured = true } = {}) {
     deleteVenta: (id) => { deleted.push(id); delete ventas[id]; },
   };
   const afipSvc = {
-    assertAfipEntornoConfigurado: () => { if (!configured) throw new Error('El entorno AFIP no est· configurado'); },
+    assertAfipEntornoConfigurado: () => { if (!configured) throw new Error('El entorno AFIP no est√° configurado'); },
     emitirFacturaAfip: emitir || (async () => ({ cae: '999' })),
   };
   const svc = new TicketFacturacionService({
@@ -371,8 +371,8 @@ test('Ticket X: factura fiscal documental vinculada y ticket marcado como factur
 });
 
 test('Ticket X: si AFIP falla, el borrador fiscal se descarta y el ticket sigue pendiente', async () => {
-  const { svc, ventas, deleted } = makeTicketSvc({ emitir: async () => { throw new Error('AFIP caÌdo'); } });
-  await assert.rejects(() => svc.facturarTicket(10), /AFIP caÌdo/);
+  const { svc, ventas, deleted } = makeTicketSvc({ emitir: async () => { throw new Error('AFIP ca√≠do'); } });
+  await assert.rejects(() => svc.facturarTicket(10), /AFIP ca√≠do/);
   assert.equal(deleted.length, 1);
   assert.equal(ventas[10].pendiente_factura, 1);
   assert.equal(ventas[10].facturado_por_id, null);
@@ -380,6 +380,6 @@ test('Ticket X: si AFIP falla, el borrador fiscal se descarta y el ticket sigue 
 
 test('Ticket X: sin entorno AFIP configurado no genera nada', async () => {
   const { svc, created } = makeTicketSvc({ configured: false });
-  await assert.rejects(() => svc.facturarTicket(10), /no est· configurado/);
+  await assert.rejects(() => svc.facturarTicket(10), /no est√° configurado/);
   assert.equal(created.length, 0);
 });

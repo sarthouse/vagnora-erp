@@ -884,7 +884,7 @@ test('ARCA WSFEX + CAEA: exportación de servicios y contingencia offline', asyn
       const inf = await afipSvc.informarCaeaPeriodo(per.id);
       assert.equal(inf.informados, 1);
       assert.equal(inf.errores.length, 0);
-      assert.equal(ventaRepo.findById(vCaea).caea_informado, 1);
+      assert.equal(ventaRepo.findById(vCaea).caea_informado, true);
     } finally {
       afipSvc.setSoapFetchForTests(null);
     }

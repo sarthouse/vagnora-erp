@@ -91,7 +91,7 @@ test('Liquidación final: confirmar da de baja con vínculo y anular reactiva; b
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_lf', nombre: 'Admin LF', password: 'Password123!' });
     const okCfg = updateEmpresaConfig({ rrhh_tope_indemnizatorio: null, rrhh_aplicar_vizzoti: 0 });
-    assert.equal(okCfg.rrhh_aplicar_vizzoti, 0);
+    assert.equal(okCfg.rrhh_aplicar_vizzoti, false);
 
     const empAId = nominaSvc.createEmpleado({ nombre: 'Ana', apellido: 'Final', cuil: '20-12345678-6', sueldo_basico: 300000, fecha_ingreso: '2020-01-01' });
     const empBId = nominaSvc.createEmpleado({ nombre: 'Beto', apellido: 'Manual', cuil: '27-30123456-8', sueldo_basico: 280000, fecha_ingreso: '2021-01-01' });

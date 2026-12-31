@@ -99,8 +99,8 @@ test('Aislamiento multiempresa en recetas, tareas, woo_config, woo_pedidos y mel
     });
 
     assert.equal(tiendasE1.list.length, 2);
-    assert.equal(tiendasE1.t1.es_default, 1);
-    assert.equal(tiendasE1.t2.es_default, 0);
+    assert.equal(tiendasE1.t1.es_default, true);
+    assert.equal(tiendasE1.t2.es_default, false);
 
     runWithEmpresa(emp2.id, () => {
       assert.equal(wooSvc.listWooTiendas().length, 0);

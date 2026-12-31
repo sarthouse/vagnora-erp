@@ -81,7 +81,7 @@ test('Etiquetas: CRUD de plantillas con aislamiento multiempresa y resolución p
       columnas: 1,
       es_default: 1,
     }));
-    assert.equal(tpl1.es_default, 1);
+    assert.equal(tpl1.es_default, true);
 
     runWithEmpresa(emp2Id, () => {
       assert.equal(labelSvc.listEtiquetaPlantillas().length, 0);
