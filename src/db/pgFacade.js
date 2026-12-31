@@ -33,7 +33,7 @@ function actualizarTx(sql) {
  */
 export function sincronizarSecuenciasPg(conn) {
   const columnas = conn.prepare(
-    "SELECT table_name AS tabla, column_name AS columna FROM information_schema.columns WHERE table_schema = 'public' AND is_identity = 'YES'",
+    "SELECT table_name AS tabla, column_name AS columna FROM information_schema.columns WHERE table_schema = current_schema() AND is_identity = 'YES'",
   ).all();
   for (const { tabla, columna } of columnas) {
     const fila = conn.prepare('SELECT COALESCE(MAX(' + columna + '), 0) AS mx FROM ' + tabla).get();

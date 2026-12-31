@@ -66,5 +66,5 @@ export function existeTabla(db, tabla) {
 
 /** Nombres de todas las tablas de usuario. */
 export function listarTablas(db) {
-  return db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'").all().map((r) => r.name);
+  return db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema()").all().map((r) => r.name);
 }
