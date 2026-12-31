@@ -78,4 +78,4 @@ jobs:
           DEMO_MODE: 'false'
           DB_DRIVER: pg
           DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/postgres
-        run: node --test --test-concurrency=2 tests/*.test.js
+        run: node --test --test-concurrency=4 tests/*.test.js
