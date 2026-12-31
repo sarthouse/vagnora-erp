@@ -28,10 +28,27 @@ function initDbSinGate(nombre) {
 
 let plantillaPg = null;
 
-function asegurarPlantillaPg() {
+/**
+ * Plantilla compartida por corrida: se crea UNA vez (idealmente en un paso
+ * previo de CI con scripts/prepareTestTemplate.mjs) y todos los procesos
+ * clonan de ahí. El nombre por defecto persiste entre corridas locales:
+ * si el esquema cambió y la plantilla quedó vieja, borrar la base a mano
+ * (DROP DATABASE vagnora_testtplshared) para regenerarla. En CI se usa un
+ * nombre único por run vía TEST_PG_TEMPLATE.
+ */
+export function asegurarPlantillaPg() {
+  const nombre = process.env.TEST_PG_TEMPLATE || 'testtplshared';
   if (plantillaPg && existeBasePg(plantillaPg)) return plantillaPg;
-  const nombre = `testtpl${process.pid}`;
-  initDbSinGate(nombre);
+  if (existeBasePg(nombre)) {
+    plantillaPg = nombre;
+    return plantillaPg;
+  }
+  try {
+    initDbSinGate(nombre);
+  } catch (err) {
+    if (existeBasePg(nombre)) { plantillaPg = nombre; return plantillaPg; }
+    throw err;
+  }
   runWithDatabase(nombre, () => drillRepo.create({
     ejecutado_en: new Date().toISOString(),
     resultado: 'ok',
@@ -39,9 +56,6 @@ function asegurarPlantillaPg() {
   }));
   closeConnection(nombre);
   plantillaPg = nombre;
-  process.once('exit', () => {
-    try { borrarBasePg(nombre); } catch { /* best effort */ }
-  });
   return plantillaPg;
 }
 

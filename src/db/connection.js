@@ -76,7 +76,9 @@ function connectionStringPara(baseDatosPg) {
 
 function conexionMantenimiento() {
   if (!maintenanceConn) {
-    maintenanceConn = new PgConnection(connectionStringPara(ENV.PG_MAINTENANCE_DB));
+    // Timeout largo: CREATE DATABASE ... TEMPLATE copia la base entera y
+    // bajo contención (CI) puede superar el timeout de consultas normales.
+    maintenanceConn = new PgConnection(connectionStringPara(ENV.PG_MAINTENANCE_DB), { timeoutMs: 600_000 });
   }
   return maintenanceConn;
 }

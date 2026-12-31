@@ -43,10 +43,11 @@ export function sincronizarSecuenciasPg(conn) {
 }
 
 export class PgConnection {
-  constructor(connectionString, { searchPathSchema = null } = {}) {
+  constructor(connectionString, { searchPathSchema = null, timeoutMs = TIMEOUT_MS } = {}) {
     if (searchPathSchema !== null && !/^[a-zA-Z0-9_]+$/.test(searchPathSchema)) {
       throw new Error(`Schema PG inválido: ${searchPathSchema}`);
     }
+    this.timeoutMs = timeoutMs;
     this.searchPathSchema = searchPathSchema;
     this.ctrlSab = new SharedArrayBuffer(16);
     this.bufSab = new SharedArrayBuffer(BUF_BYTES);
@@ -73,7 +74,7 @@ export class PgConnection {
   }
 
   esperarLibre() {
-    const hasta = Date.now() + TIMEOUT_MS;
+    const hasta = Date.now() + this.timeoutMs;
     while (Atomics.load(this.ctrl, 0) !== 0) {
       if (this.errorWorker) throw this.errorWorker;
       if (Date.now() > hasta) throw new Error('Postgres: timeout esperando al worker de conexión (revisá DATABASE_URL/PG* y que el servidor esté arriba)');
@@ -89,7 +90,7 @@ export class PgConnection {
     Atomics.store(this.ctrl, 1, bytes.byteLength);
     Atomics.store(this.ctrl, 0, 1);
     Atomics.notify(this.ctrl, 0);
-    const hasta = Date.now() + TIMEOUT_MS;
+    const hasta = Date.now() + this.timeoutMs;
     while (Atomics.load(this.ctrl, 0) === 1) {
       if (this.errorWorker) throw this.errorWorker;
       if (Date.now() > hasta) throw new Error(`Postgres: timeout ejecutando consulta: ${String(sql).slice(0, 80)}`);

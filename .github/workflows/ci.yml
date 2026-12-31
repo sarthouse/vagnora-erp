@@ -13,6 +13,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      TEST_PG_TEMPLATE: testtpl${{ github.run_id }}
     services:
       postgres:
         image: postgres:17
@@ -27,6 +29,7 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+          --tmpfs /var/lib/postgresql/data
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,9 +56,16 @@ jobs:
           DEMO_MODE: 'false'
         run: node scripts/checkDocsSync.mjs --base origin/${{ github.base_ref }}
 
+      - name: Preparar plantilla PG compartida de tests
+        env:
+          DEMO_MODE: 'false'
+          DB_DRIVER: pg
+          DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/postgres
+        run: node scripts/prepareTestTemplate.mjs
+
       - name: Suite de tests (node --test, default PostgreSQL)
         env:
           DEMO_MODE: 'false'
           DB_DRIVER: pg
           DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/postgres
-        run: node --test tests/*.test.js
+        run: node --test --test-concurrency=2 tests/*.test.js
