@@ -383,7 +383,7 @@ export class BaseRepository {
   }
 
   _registrarCambioEntidad({ entidadId, accion, campo = '', valorAnterior = '', valorNuevo = '', actor = null } = {}) {
-    try {
+    const escribir = () => {
       if (!ENTIDADES_CON_HISTORIAL.has(this.table)) return;
       const empresaId = this._resolveEmpresaId() || 1;
       const fila = {
@@ -410,7 +410,24 @@ export class BaseRepository {
         fila.valor_anterior, fila.valor_nuevo, fila.usuario_id, fila.creado_en,
         fila.correlation_id, prev, hashFila,
       );
-    } catch { /* el historial nunca debe romper la operación principal */ }
+    };
+    // El historial nunca debe romper la operación principal. En PG un error
+    // capturado dentro de una transacción la deja abortada ("current
+    // transaction is aborted") hasta el rollback: con transacción activa se
+    // escribe bajo SAVEPOINT para poder revertir solo el historial.
+    if (this.db.isTransaction && ENTIDADES_CON_HISTORIAL.has(this.table)) {
+      const sp = `sp_hist_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
+      this.db.exec(`SAVEPOINT ${sp}`);
+      try {
+        escribir();
+        this.db.exec(`RELEASE SAVEPOINT ${sp}`);
+      } catch {
+        try { this.db.exec(`ROLLBACK TO SAVEPOINT ${sp}`); } catch { /* ignore */ }
+        try { this.db.exec(`RELEASE SAVEPOINT ${sp}`); } catch { /* ignore */ }
+      }
+      return;
+    }
+    try { escribir(); } catch { /* el historial nunca debe romper la operación principal */ }
   }
 
   _pkRetorno() {
