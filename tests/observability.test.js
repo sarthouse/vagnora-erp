@@ -33,7 +33,9 @@ test('Umbrales SLO: cola atrasada, consultas lentas y worker detenido alertan; d
 
 test('queryStats: la ventana de lentas de la última hora cuenta y respeta el umbral', () => {
   const previo = ENV.DB_SLOW_QUERY_MS;
+  const nivelPrevio = ENV.LOG_LEVEL;
   try {
+    ENV.LOG_LEVEL = 'error'; // la simulación no debe ensuciar el log con WARN
     ENV.DB_SLOW_QUERY_MS = 1000;
     resetStatsDb();
     registrarConsulta({ sql: 'SELECT 1', tipo: 'all', duracionMs: 5 });
@@ -46,6 +48,7 @@ test('queryStats: la ventana de lentas de la última hora cuenta y respeta el um
     assert.equal(stats.lentas, 2);
   } finally {
     ENV.DB_SLOW_QUERY_MS = previo;
+    ENV.LOG_LEVEL = nivelPrevio;
     resetStatsDb();
   }
 });

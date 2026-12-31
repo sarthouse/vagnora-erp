@@ -67,7 +67,9 @@ test('Scope archivable: lecturas excluyen archivadas por defecto, findById no, e
 
 test('Instrumentación: envolverStatement cuenta por tipo y marca lentas según umbral', () => {
   const previo = ENV.DB_SLOW_QUERY_MS;
+  const nivelPrevio = ENV.LOG_LEVEL;
   try {
+    ENV.LOG_LEVEL = 'error'; // la simulación no debe ensuciar el log con WARN
     ENV.DB_SLOW_QUERY_MS = 0;
     resetStatsDb();
     const stmt = envolverStatement({
@@ -85,6 +87,7 @@ test('Instrumentación: envolverStatement cuenta por tipo y marca lentas según 
     assert.equal(stats.ultima_sql, 'SELECT 1');
   } finally {
     ENV.DB_SLOW_QUERY_MS = previo;
+    ENV.LOG_LEVEL = nivelPrevio;
     resetStatsDb();
   }
 });
